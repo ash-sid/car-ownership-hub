@@ -6,5 +6,15 @@ from carhub.models.complaint import Complaint
 from carhub.models.ingestion import IngestionRun
 from carhub.models.recall import Recall
 from carhub.models.user import User
+from carhub.models.vehicle import OdometerReading, Vehicle
 
-__all__ = ["Base", "Complaint", "IngestionRun", "ModelAlias", "Recall", "User"]
+__all__ = [
+    "Base",
+    "Complaint",
+    "IngestionRun",
+    "ModelAlias",
+    "OdometerReading",
+    "Recall",
+    "User",
+    "Vehicle",
+]

@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from carhub.api.routers import auth, health, vehicles
+from carhub.api.routers import auth, garage, health, vehicles
 from carhub.services import auth as auth_service
 from carhub.services.vin import VinDecoder
 
@@ -32,6 +32,7 @@ def create_app() -> FastAPI:
     )
     app.include_router(health.router)
     app.include_router(auth.router)
+    app.include_router(garage.router)
     app.include_router(vehicles.router)
     return app
 
