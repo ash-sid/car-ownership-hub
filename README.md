@@ -11,6 +11,7 @@ Work in progress.
 ## Stack
 
 - **API:** Python 3.12, FastAPI, Pydantic
+- **Auth:** argon2id password hashing (pwdlib), JWT bearer tokens (PyJWT)
 - **Database:** PostgreSQL 16, SQLAlchemy 2, Alembic migrations
 - **Local services:** Docker Compose (Postgres, Redis, Mailpit, API)
 - **CI:** GitHub Actions: ruff, mypy (strict), and pytest against a real Postgres
@@ -50,6 +51,20 @@ To load a file you already downloaded, run it from the host instead:
 cd backend
 uv run python -m carhub.pipeline tc-recalls --file C:\path\to\vrdb_full_monthly.csv
 ```
+
+### Accounts
+
+```powershell
+curl -X POST http://localhost:8000/auth/register -H "Content-Type: application/json" `
+  -d '{"email": "you@example.com", "password": "a long passphrase"}'
+curl -X POST http://localhost:8000/auth/token -d "username=you@example.com&password=a long passphrase"
+```
+
+`/auth/token` follows the OAuth2 password flow, so the **Authorize** button in `/docs`
+works. Passwords are hashed with argon2id (`pwdlib`), and tokens are short-lived HS256
+JWTs (`PyJWT`) signed with `AUTH_SECRET`. The API refuses to start without that secret.
+A failed login takes the same time and returns the same error whether or not the
+email exists.
 
 ### Looking up a vehicle
 

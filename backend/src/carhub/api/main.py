@@ -5,12 +5,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from carhub.api.routers import health, vehicles
+from carhub.api.routers import auth, health, vehicles
+from carhub.services import auth as auth_service
 from carhub.services.vin import VinDecoder
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    auth_service.check_config()
     app.state.vin_decoder = VinDecoder()
     try:
         yield
@@ -29,6 +31,7 @@ def create_app() -> FastAPI:
         ),
     )
     app.include_router(health.router)
+    app.include_router(auth.router)
     app.include_router(vehicles.router)
     return app
 

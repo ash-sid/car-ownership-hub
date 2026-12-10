@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +19,10 @@ class Settings(BaseSettings):
     http_timeout_seconds: float = 120.0
     vpic_base_url: str = "https://vpic.nhtsa.dot.gov/api"
     vpic_timeout_seconds: float = 10.0
+
+    # Signing key for access tokens. Required to run the API; at least 32 characters.
+    auth_secret: SecretStr | None = None
+    access_token_minutes: int = 60
 
 
 @lru_cache
