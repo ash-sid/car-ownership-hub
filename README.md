@@ -63,6 +63,17 @@ most-complained-about systems. NHTSA files one complaint that names several comp
 as several lines, so totals count complaints once while the ranking counts each
 component mention.
 
+### Decoding a VIN
+
+```powershell
+curl "http://localhost:8000/vehicles/vin/1HGCM82633A004352"
+```
+
+The VIN is checked locally first (17 characters, no I/O/Q), then decoded by NHTSA's
+[vPIC](https://vpic.nhtsa.dot.gov/api/) service. The response includes the canonical
+make/model keys used by the lookup, and `check_digit_valid`, which catches most typos
+in North American VINs. If vPIC is down the API returns 503.
+
 ### Tests
 
 Tests run against the `carhub_test` database, which Compose creates on first start.
@@ -80,6 +91,7 @@ uv run mypy
 | Source | What | Licence |
 |---|---|---|
 | [NHTSA recalls flat files](https://static.nhtsa.gov/odi/ffdd/rcl/RCL.txt) | US recalls since 1967 | Public domain (US government work) |
+| [NHTSA vPIC](https://vpic.nhtsa.dot.gov/api/) | VIN decoding (live API, no key) | Public domain (US government work) |
 | [NHTSA complaints flat file](https://static.nhtsa.gov/odi/ffdd/cmpl/CMPL.txt) | US owner complaints since 1995 | Public domain (US government work) |
 | [Transport Canada Vehicle Recalls Database](https://open.canada.ca/data/en/dataset/1ec92326-47ef-4110-b7ca-959fab03f96d) | Canadian recalls (full monthly CSV) | Open Government Licence - Canada |
 
