@@ -82,6 +82,25 @@ Invoke-RestMethod -Method Post http://localhost:8000/garage/vehicles/1/odometer 
 Readings can't go backwards: a reading lower than an earlier one, or higher than a later
 one, is rejected. Other users' vehicles return 404, so IDs don't reveal what exists.
 
+`GET /garage/vehicles/{id}/recalls` lists the recalls that apply to a vehicle, and every
+vehicle in the garage carries a `recall_count`.
+
+## How recall matching works
+
+A recall applies to a vehicle when their canonical make and model keys are equal and the
+vehicle's model year is within the recall's range. Matches live in
+`vehicle_recall_matches`, which has a unique key on `(vehicle_id, recall_id)`.
+Matching is one `INSERT ... SELECT ... ON CONFLICT DO NOTHING`, so it can run any number
+of times and only ever adds missing rows. It runs:
+
+- when a vehicle is added (against every known recall),
+- at the end of every recall ingest, in the same transaction as the load, so a new
+  recall is never visible without its matches,
+- after the alias list is reloaded, since re-keyed rows can line up with new vehicles.
+
+Public data says which vehicles a recall covers, not whether a particular car has been
+repaired, so owners should confirm with a dealer using their VIN.
+
 ### Looking up a vehicle
 
 ```powershell

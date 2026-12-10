@@ -5,6 +5,8 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from carhub.schemas.vehicles import RecallOut
+
 MAX_ODOMETER_KM = 2_000_000
 
 
@@ -43,6 +45,7 @@ class VehicleOut(BaseModel):
     make_key: str
     model_key: str
     created_at: datetime
+    recall_count: int = 0
 
 
 class OdometerIn(BaseModel):
@@ -56,3 +59,7 @@ class OdometerOut(BaseModel):
     id: int
     km: int
     read_on: date
+
+
+class MatchedRecallOut(RecallOut):
+    matched_at: datetime
