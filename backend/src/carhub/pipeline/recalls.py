@@ -43,8 +43,8 @@ _STAGING_COLUMNS = (
     "campaign_number",
     "make",
     "model",
-    "make_key",
-    "model_key",
+    "raw_make_key",
+    "raw_model_key",
     "model_year",
     "component",
     "summary",
@@ -60,8 +60,8 @@ CREATE TEMP TABLE stg_recalls (
     campaign_number text NOT NULL,
     make text NOT NULL,
     model text NOT NULL,
-    make_key text NOT NULL,
-    model_key text NOT NULL,
+    raw_make_key text NOT NULL,
+    raw_model_key text NOT NULL,
     model_year smallint NOT NULL,
     component text,
     summary text,
@@ -75,15 +75,16 @@ CREATE TEMP TABLE stg_recalls (
 
 # A source can list the same campaign/make/model/year more than once (NHTSA has one
 # line per recalled component; Transport Canada repeats a line per vehicle category).
-# Collapse those first so each upserted row is unique.
+# Collapse those first so each upserted row is unique. Canonical keys come from the
+# canonical_vehicle_key() SQL function, which applies model_aliases.
 _UPSERT = """
 WITH grouped AS (
     SELECT
         campaign_number,
         make,
         model,
-        min(make_key) AS make_key,
-        min(model_key) AS model_key,
+        min(raw_make_key) AS raw_make_key,
+        min(raw_model_key) AS raw_model_key,
         model_year,
         string_agg(DISTINCT component, '; ' ORDER BY component) AS component,
         max(summary) AS summary,
@@ -96,16 +97,19 @@ WITH grouped AS (
     GROUP BY campaign_number, make, model, model_year
 )
 INSERT INTO recalls AS r (
-    source, campaign_number, make, model, make_key, model_key, year_from, year_to,
-    component, summary, consequence, remedy, manufacturer_campaign_number,
-    units_affected, recall_date
+    source, campaign_number, make, model, raw_make_key, raw_model_key, make_key, model_key,
+    year_from, year_to, component, summary, consequence, remedy,
+    manufacturer_campaign_number, units_affected, recall_date
 )
 SELECT
-    :source, campaign_number, make, model, make_key, model_key, model_year, model_year,
-    component, summary, consequence, remedy, manufacturer_campaign_number,
-    units_affected, recall_date
-FROM grouped
+    :source, g.campaign_number, g.make, g.model, g.raw_make_key, g.raw_model_key,
+    c.make_key, c.model_key, g.model_year, g.model_year, g.component, g.summary,
+    g.consequence, g.remedy, g.manufacturer_campaign_number, g.units_affected, g.recall_date
+FROM grouped g
+CROSS JOIN LATERAL canonical_vehicle_key(g.raw_make_key, g.raw_model_key) c
 ON CONFLICT (source, campaign_number, make, model, year_from) DO UPDATE SET
+    raw_make_key = EXCLUDED.raw_make_key,
+    raw_model_key = EXCLUDED.raw_model_key,
     make_key = EXCLUDED.make_key,
     model_key = EXCLUDED.model_key,
     year_to = EXCLUDED.year_to,
@@ -118,10 +122,12 @@ ON CONFLICT (source, campaign_number, make, model, year_from) DO UPDATE SET
     recall_date = EXCLUDED.recall_date,
     updated_at = now()
 WHERE (
-    r.make_key, r.model_key, r.year_to, r.component, r.summary, r.consequence, r.remedy,
-    r.manufacturer_campaign_number, r.units_affected, r.recall_date
+    r.raw_make_key, r.raw_model_key, r.make_key, r.model_key, r.year_to, r.component,
+    r.summary, r.consequence, r.remedy, r.manufacturer_campaign_number, r.units_affected,
+    r.recall_date
 ) IS DISTINCT FROM (
-    EXCLUDED.make_key, EXCLUDED.model_key, EXCLUDED.year_to, EXCLUDED.component,
+    EXCLUDED.raw_make_key, EXCLUDED.raw_model_key, EXCLUDED.make_key, EXCLUDED.model_key,
+    EXCLUDED.year_to, EXCLUDED.component,
     EXCLUDED.summary, EXCLUDED.consequence, EXCLUDED.remedy,
     EXCLUDED.manufacturer_campaign_number, EXCLUDED.units_affected, EXCLUDED.recall_date
 )
