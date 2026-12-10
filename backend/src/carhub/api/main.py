@@ -2,7 +2,7 @@
 
 from fastapi import FastAPI
 
-from carhub.api.routers import health
+from carhub.api.routers import health, vehicles
 
 
 def create_app() -> FastAPI:
@@ -15,6 +15,7 @@ def create_app() -> FastAPI:
         ),
     )
     app.include_router(health.router)
+    app.include_router(vehicles.router)
     return app
 
 
