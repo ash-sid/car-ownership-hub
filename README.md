@@ -28,6 +28,22 @@ docker compose up -d --build
 - API: http://localhost:8000 (interactive docs at http://localhost:8000/docs)
 - Mailpit (captured email): http://localhost:8025
 
+### Loading data
+
+Each pipeline downloads the latest public file, loads it, and records the run in the
+`ingestion_runs` table. Reruns are safe: unchanged rows are left alone.
+
+```powershell
+docker compose exec api python -m carhub.pipeline tc-recalls
+```
+
+To load a file you already downloaded, run it from the host instead:
+
+```powershell
+cd backend
+uv run python -m carhub.pipeline tc-recalls --file C:\path\to\vrdb_full_monthly.csv
+```
+
 ### Tests
 
 Tests run against the `carhub_test` database, which Compose creates on first start.
@@ -40,6 +56,30 @@ uv run ruff check .
 uv run mypy
 ```
 
+## Data sources
+
+| Source | What | Licence |
+|---|---|---|
+| [Transport Canada Vehicle Recalls Database](https://open.canada.ca/data/en/dataset/1ec92326-47ef-4110-b7ca-959fab03f96d) | Canadian recalls (full monthly CSV) | Open Government Licence - Canada |
+
+Transport Canada publishes recalls only, not owner complaints.
+
+## How ingest works
+
+1. Download the full file. Sources publish complete dumps, not change feeds.
+2. Parse and validate each line. Lines that can't be matched to a vehicle (unknown
+   model year, tires, child seats) are skipped and counted.
+3. `COPY` the rows into a temporary staging table.
+4. Upsert into `recalls` in one statement, keyed on
+   `(source, campaign_number, make, model, year_from)`. Rows only update when a field
+   actually changed (`IS DISTINCT FROM`), so a rerun of the same file writes nothing.
+5. Record the outcome (rows read, inserted, updated, skipped, or the error) in
+   `ingestion_runs`. The load runs in a single transaction, so a failed run leaves the
+   table as it was.
+
+Makes and models are stored as published (tidied) for display. Matching uses a
+normalized key with only letters and digits, so `F-150` and `F150` compare equal.
+
 ## Project layout
 
 ```
@@ -47,6 +87,7 @@ backend/
   src/carhub/
     api/          FastAPI app and routers
     models/       SQLAlchemy models
+    pipeline/     ingest pipelines (python -m carhub.pipeline)
   alembic/        database migrations
   tests/
 docker/           container init scripts

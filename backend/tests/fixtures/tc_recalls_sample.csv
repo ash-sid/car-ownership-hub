@@ -1,0 +1,10 @@
+RECALL_NUMBER_NUM,YEAR,MANUFACTURER_RECALL_NO_TXT,CATEGORY_ETXT,CATEGORY_FTXT,MAKE_NAME_NM,MODEL_NAME_NM,UNIT_AFFECTED_NBR,SYSTEM_TYPE_ETXT,SYSTEM_TYPE_FTXT,NOTIFICATION_TYPE_ETXT,NOTIFICATION_TYPE_FTXT,COMMENT_ETXT,COMMENT_FTXT,RECALL_DATE_DTE
+2023123,2020.0,23V-456,Car,Voiture,HONDA,CIVIC,1500.0,Brakes,Freins,Safety Mfr,Sécurité - fabricant,"On certain vehicles, the brake master cylinder
+may leak.",Translation not available,2023-03-14
+2023123,2021.0,23V-456,Car,Voiture,HONDA,CIVIC,1500.0,Brakes,Freins,Safety Mfr,Sécurité - fabricant,"On certain vehicles, the brake master cylinder
+may leak.",Translation not available,2023-03-14
+2024001,2019.0,,Bus,Autobus,BLUE BIRD,VISION,40.0,Not Entered,Non Saisie,Safety Mfr,Sécurité - fabricant,Seat frame may crack.,Translation not available,2024-01-05
+2024001,2019.0,,School Bus,Autobus scolaire,BLUE BIRD,VISION,40.0,Not Entered,Non Saisie,Safety Mfr,Sécurité - fabricant,Seat frame may crack.,Translation not available,2024-01-05
+2024002,-9999.0,,Car,Voiture,FORD,MODEL T,0.0,Engine,Moteur,Safety Mfr,Sécurité - fabricant,Unknown year.,Translation not available,2024-02-01
+2024003,2022.0,,Tire,Pneu,MICHELIN,DEFENDER,900.0,Tires,Pneus,Safety Mfr,Sécurité - fabricant,Tread separation.,Translation not available,2024-02-02
+2024004,2022.0,MB-77,SUV,VUS,Mercedes-Benz,  GLE   350 ,12.0,Electrical,Électrique,Safety Mfr,Sécurité - fabricant,Wiring harness may chafe.,Translation not available,2024-02-03
