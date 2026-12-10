@@ -66,6 +66,22 @@ JWTs (`PyJWT`) signed with `AUTH_SECRET`. The API refuses to start without that 
 A failed login takes the same time and returns the same error whether or not the
 email exists.
 
+### Your garage
+
+All `/garage` routes need a bearer token. Add a vehicle by VIN (decoded with vPIC) or by
+make, model and year, then record odometer readings:
+
+```powershell
+$h = @{ Authorization = "Bearer <token>" }
+Invoke-RestMethod -Method Post http://localhost:8000/garage/vehicles -Headers $h `
+  -ContentType "application/json" -Body '{"vin": "1HGCM82633A004352", "nickname": "Daily"}'
+Invoke-RestMethod -Method Post http://localhost:8000/garage/vehicles/1/odometer -Headers $h `
+  -ContentType "application/json" -Body '{"km": 182000}'
+```
+
+Readings can't go backwards: a reading lower than an earlier one, or higher than a later
+one, is rejected. Other users' vehicles return 404, so IDs don't reveal what exists.
+
 ### Looking up a vehicle
 
 ```powershell
