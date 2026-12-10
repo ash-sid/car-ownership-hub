@@ -37,7 +37,12 @@ Each pipeline downloads the latest public file, loads it, and records the run in
 docker compose exec api python -m carhub.pipeline model-aliases
 docker compose exec api python -m carhub.pipeline tc-recalls
 docker compose exec api python -m carhub.pipeline nhtsa-recalls
+docker compose exec api python -m carhub.pipeline nhtsa-complaints
 ```
+
+The full complaints file is large (2.3 million complaints since 1995, about 1.6 GB in
+Postgres, roughly 2.5 minutes to load). To load a smaller window, download one of
+NHTSA's five-year `COMPLAINTS_RECEIVED_YYYY-YYYY.zip` files and pass it with `--file`.
 
 To load a file you already downloaded, run it from the host instead:
 
@@ -63,9 +68,22 @@ uv run mypy
 | Source | What | Licence |
 |---|---|---|
 | [NHTSA recalls flat files](https://static.nhtsa.gov/odi/ffdd/rcl/RCL.txt) | US recalls since 1967 | Public domain (US government work) |
+| [NHTSA complaints flat file](https://static.nhtsa.gov/odi/ffdd/cmpl/CMPL.txt) | US owner complaints since 1995 | Public domain (US government work) |
 | [Transport Canada Vehicle Recalls Database](https://open.canada.ca/data/en/dataset/1ec92326-47ef-4110-b7ca-959fab03f96d) | Canadian recalls (full monthly CSV) | Open Government Licence - Canada |
 
-Transport Canada publishes recalls only, not owner complaints.
+Transport Canada publishes recalls only, not owner complaints, so complaint data
+covers US vehicles only. Mileage is converted from miles to kilometres on ingest.
+
+### Schema drift in the complaints file
+
+The complaints layout has changed over the years, and the parser handles each version:
+
+- Fields were added in 2007, 2014, 2015 and April 2026. Only the first 20 fields are
+  required; later ones are read when present.
+- In May 2021 NHTSA started publishing blank Y/N fields as `N` and blank numbers as `0`.
+  A mileage of `0` is treated as unknown, and so are implausible values like 9,999,999.
+- Personal details in the file (city, partial VIN, dealer, vehicle operator) are not
+  loaded.
 
 ## How ingest works
 

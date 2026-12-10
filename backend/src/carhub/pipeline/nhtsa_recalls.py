@@ -7,9 +7,7 @@ at https://static.nhtsa.gov/odi/ffdd/rcl/RCL.txt. US government data, public dom
 """
 
 import csv
-import io
 import logging
-import zipfile
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack
 from pathlib import Path
@@ -19,8 +17,10 @@ from sqlalchemy import Engine
 
 from carhub.config import get_settings
 from carhub.pipeline.download import download
+from carhub.pipeline.errors import IngestError
+from carhub.pipeline.files import open_flat_file
 from carhub.pipeline.parsing import SkipCounter, blank_to_none, parse_date, parse_int
-from carhub.pipeline.recalls import IngestError, RecallRow, load_recalls
+from carhub.pipeline.recalls import RecallRow, load_recalls
 from carhub.pipeline.runs import RunStats, track_run
 
 __all__ = ["IngestError", "RecallRow", "parse", "run"]
@@ -91,20 +91,6 @@ def parse(fh: TextIO, skipped: SkipCounter) -> Iterator[RecallRow]:
         )
 
 
-def _open_flat_file(stack: ExitStack, path: Path) -> TextIO:
-    """Open the single text file inside a flat-file zip (or a plain .txt file)."""
-    if path.suffix.lower() != ".zip":
-        return stack.enter_context(path.open(encoding="utf-8", errors="replace", newline=""))
-    archive = stack.enter_context(zipfile.ZipFile(path))
-    members = [name for name in archive.namelist() if name.lower().endswith(".txt")]
-    if len(members) != 1:
-        raise IngestError(f"Expected one .txt file in {path.name}, found {members}")
-    binary = stack.enter_context(archive.open(members[0]))
-    return stack.enter_context(
-        io.TextIOWrapper(binary, encoding="utf-8", errors="replace", newline="")
-    )
-
-
 def _parse_all(handles: Iterable[TextIO], skipped: SkipCounter) -> Iterator[RecallRow]:
     for fh in handles:
         yield from parse(fh, skipped)
@@ -124,7 +110,7 @@ def run(engine: Engine, file: Path | None = None) -> RunStats:
             paths = [download(url, data_dir / url.rsplit("/", 1)[-1]) for url in ZIP_URLS]
         skipped = SkipCounter()
         with ExitStack() as stack, engine.begin() as conn:
-            handles = [_open_flat_file(stack, path) for path in paths]
+            handles = [open_flat_file(stack, path) for path in paths]
             load_recalls(conn, SOURCE, _parse_all(handles, skipped), stats)
         stats.rows_skipped = skipped.total
         stats.rows_read += skipped.total
