@@ -35,6 +35,7 @@ Each pipeline downloads the latest public file, loads it, and records the run in
 
 ```powershell
 docker compose exec api python -m carhub.pipeline tc-recalls
+docker compose exec api python -m carhub.pipeline nhtsa-recalls
 ```
 
 To load a file you already downloaded, run it from the host instead:
@@ -60,6 +61,7 @@ uv run mypy
 
 | Source | What | Licence |
 |---|---|---|
+| [NHTSA recalls flat files](https://static.nhtsa.gov/odi/ffdd/rcl/RCL.txt) | US recalls since 1967 | Public domain (US government work) |
 | [Transport Canada Vehicle Recalls Database](https://open.canada.ca/data/en/dataset/1ec92326-47ef-4110-b7ca-959fab03f96d) | Canadian recalls (full monthly CSV) | Open Government Licence - Canada |
 
 Transport Canada publishes recalls only, not owner complaints.
@@ -68,10 +70,11 @@ Transport Canada publishes recalls only, not owner complaints.
 
 1. Download the full file. Sources publish complete dumps, not change feeds.
 2. Parse and validate each line. Lines that can't be matched to a vehicle (unknown
-   model year, tires, child seats) are skipped and counted.
+   model year, tires, child seats, loose equipment) are skipped and counted.
 3. `COPY` the rows into a temporary staging table.
 4. Upsert into `recalls` in one statement, keyed on
-   `(source, campaign_number, make, model, year_from)`. Rows only update when a field
+   `(source, campaign_number, make, model, year_from)`. Lines that repeat a key (NHTSA
+   lists each recalled component separately) are merged first. Rows only update when a field
    actually changed (`IS DISTINCT FROM`), so a rerun of the same file writes nothing.
 5. Record the outcome (rows read, inserted, updated, skipped, or the error) in
    `ingestion_runs`. The load runs in a single transaction, so a failed run leaves the
