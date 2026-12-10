@@ -1,0 +1,33 @@
+# Private working docs: local only, never pushed (user decision 2026-12-09)
+PROJECT_PLAN.md
+handoff.md
+project.md
+SESSION_SUMMARY_*.md
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Data downloads
+data/
+
+# Node
+node_modules/
+.next/
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
