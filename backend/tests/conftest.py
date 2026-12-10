@@ -16,6 +16,9 @@ from carhub.db import get_engine, get_sessionmaker
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
+# A fixed signing key so tests never depend on the developer's .env.
+os.environ["AUTH_SECRET"] = "test-secret-" + "x" * 40
+
 
 def _test_database_url() -> str:
     url = os.environ.get("TEST_DATABASE_URL") or Settings().test_database_url
