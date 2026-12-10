@@ -63,6 +63,11 @@ def _clean_tables(_database: Engine) -> Iterator[None]:
 
 
 @pytest.fixture
+def engine(_database: Engine) -> Engine:
+    return _database
+
+
+@pytest.fixture
 def session(_database: Engine) -> Iterator[Session]:
     with get_sessionmaker()() as s:
         yield s

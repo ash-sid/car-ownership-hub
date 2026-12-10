@@ -1,0 +1,177 @@
+"""Loading normalized recall rows into the ``recalls`` table.
+
+Each source module parses its own file format into :class:`RecallRow` objects. This
+module stages them with ``COPY`` into a temporary table, then upserts them into
+``recalls`` in one statement. Sources publish full dumps, not change feeds, so the
+upsert is what makes reruns safe: unchanged rows are left alone, changed rows are
+updated, and only genuinely new rows are inserted.
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+from sqlalchemy import Connection, text
+
+from carhub.naming import clean_name, name_key
+from carhub.pipeline.runs import RunStats
+
+
+class IngestError(Exception):
+    """The input failed validation; nothing was written."""
+
+
+@dataclass(frozen=True, slots=True)
+class RecallRow:
+    """One recall line from a source: a campaign applied to one make/model/year."""
+
+    campaign_number: str
+    make: str
+    model: str
+    model_year: int
+    component: str | None = None
+    summary: str | None = None
+    consequence: str | None = None
+    remedy: str | None = None
+    manufacturer_campaign_number: str | None = None
+    units_affected: int | None = None
+    recall_date: date | None = None
+
+
+_STAGING_COLUMNS = (
+    "campaign_number",
+    "make",
+    "model",
+    "make_key",
+    "model_key",
+    "model_year",
+    "component",
+    "summary",
+    "consequence",
+    "remedy",
+    "manufacturer_campaign_number",
+    "units_affected",
+    "recall_date",
+)
+
+_CREATE_STAGING = """
+CREATE TEMP TABLE stg_recalls (
+    campaign_number text NOT NULL,
+    make text NOT NULL,
+    model text NOT NULL,
+    make_key text NOT NULL,
+    model_key text NOT NULL,
+    model_year smallint NOT NULL,
+    component text,
+    summary text,
+    consequence text,
+    remedy text,
+    manufacturer_campaign_number text,
+    units_affected integer,
+    recall_date date
+) ON COMMIT DROP
+"""
+
+# A source can list the same campaign/make/model/year more than once (NHTSA has one
+# line per recalled component; Transport Canada repeats a line per vehicle category).
+# Collapse those first so each upserted row is unique.
+_UPSERT = """
+WITH grouped AS (
+    SELECT
+        campaign_number,
+        make,
+        model,
+        min(make_key) AS make_key,
+        min(model_key) AS model_key,
+        model_year,
+        string_agg(DISTINCT component, '; ' ORDER BY component) AS component,
+        max(summary) AS summary,
+        max(consequence) AS consequence,
+        max(remedy) AS remedy,
+        max(manufacturer_campaign_number) AS manufacturer_campaign_number,
+        max(units_affected) AS units_affected,
+        max(recall_date) AS recall_date
+    FROM stg_recalls
+    GROUP BY campaign_number, make, model, model_year
+)
+INSERT INTO recalls AS r (
+    source, campaign_number, make, model, make_key, model_key, year_from, year_to,
+    component, summary, consequence, remedy, manufacturer_campaign_number,
+    units_affected, recall_date
+)
+SELECT
+    :source, campaign_number, make, model, make_key, model_key, model_year, model_year,
+    component, summary, consequence, remedy, manufacturer_campaign_number,
+    units_affected, recall_date
+FROM grouped
+ON CONFLICT (source, campaign_number, make, model, year_from) DO UPDATE SET
+    make_key = EXCLUDED.make_key,
+    model_key = EXCLUDED.model_key,
+    year_to = EXCLUDED.year_to,
+    component = EXCLUDED.component,
+    summary = EXCLUDED.summary,
+    consequence = EXCLUDED.consequence,
+    remedy = EXCLUDED.remedy,
+    manufacturer_campaign_number = EXCLUDED.manufacturer_campaign_number,
+    units_affected = EXCLUDED.units_affected,
+    recall_date = EXCLUDED.recall_date,
+    updated_at = now()
+WHERE (
+    r.make_key, r.model_key, r.year_to, r.component, r.summary, r.consequence, r.remedy,
+    r.manufacturer_campaign_number, r.units_affected, r.recall_date
+) IS DISTINCT FROM (
+    EXCLUDED.make_key, EXCLUDED.model_key, EXCLUDED.year_to, EXCLUDED.component,
+    EXCLUDED.summary, EXCLUDED.consequence, EXCLUDED.remedy,
+    EXCLUDED.manufacturer_campaign_number, EXCLUDED.units_affected, EXCLUDED.recall_date
+)
+RETURNING r.id, (r.xmax = 0) AS inserted
+"""
+
+
+def load_recalls(conn: Connection, source: str, rows: Iterable[RecallRow], stats: RunStats) -> None:
+    """Stage ``rows`` and upsert them into ``recalls`` for ``source``.
+
+    Runs inside the caller's transaction: if anything fails, nothing is written.
+    Updates ``stats`` with rows read, inserted and updated, and the new recall ids.
+    """
+    conn.execute(text(_CREATE_STAGING))
+    driver_conn: Any = conn.connection.driver_connection
+    columns = ", ".join(_STAGING_COLUMNS)
+    with (
+        driver_conn.cursor() as cur,
+        cur.copy(f"COPY stg_recalls ({columns}) FROM STDIN") as copy,
+    ):
+        for row in rows:
+            copy.write_row(_staging_tuple(row))
+            stats.rows_read += 1
+
+    if stats.rows_read == 0:
+        raise IngestError("The source file contained no usable recall rows.")
+
+    for recall_id, inserted in conn.execute(text(_UPSERT), {"source": source}):
+        if inserted:
+            stats.rows_inserted += 1
+            stats.new_ids.append(recall_id)
+        else:
+            stats.rows_updated += 1
+
+
+def _staging_tuple(row: RecallRow) -> tuple[object, ...]:
+    make = clean_name(row.make)
+    model = clean_name(row.model)
+    return (
+        row.campaign_number,
+        make,
+        model,
+        name_key(make),
+        name_key(model),
+        row.model_year,
+        row.component,
+        row.summary,
+        row.consequence,
+        row.remedy,
+        row.manufacturer_campaign_number,
+        row.units_affected,
+        row.recall_date,
+    )
