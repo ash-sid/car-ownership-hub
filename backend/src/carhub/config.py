@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     test_database_url: str | None = None
     http_timeout_seconds: float = 120.0
+    vpic_base_url: str = "https://vpic.nhtsa.dot.gov/api"
+    vpic_timeout_seconds: float = 10.0
 
 
 @lru_cache

@@ -1,13 +1,27 @@
 """FastAPI application factory."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from carhub.api.routers import health, vehicles
+from carhub.services.vin import VinDecoder
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    app.state.vin_decoder = VinDecoder()
+    try:
+        yield
+    finally:
+        app.state.vin_decoder.close()
 
 
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Car Ownership Hub API",
+        lifespan=lifespan,
         version="0.1.0",
         description=(
             "Vehicle recalls and complaint data from NHTSA and Transport Canada, "

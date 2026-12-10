@@ -56,3 +56,20 @@ class VehicleLookupOut(BaseModel):
     vehicle: VehicleQuery
     recalls: list[RecallOut]
     complaints: ComplaintSummaryOut
+
+
+class DecodedVinOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    vin: str
+    make: str
+    model: str
+    model_year: int
+    trim: str | None
+    body_class: str | None
+    vehicle_type: str | None
+    manufacturer: str | None
+    check_digit_valid: bool
+    warnings: list[str]
+    make_key: str
+    model_key: str
