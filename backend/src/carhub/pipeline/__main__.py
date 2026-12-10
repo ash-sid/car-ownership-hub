@@ -2,6 +2,7 @@
 
 Usage::
 
+    python -m carhub.pipeline nhtsa-recalls [--file PATH]
     python -m carhub.pipeline tc-recalls [--file PATH]
 """
 
@@ -14,7 +15,7 @@ from pathlib import Path
 from sqlalchemy import Engine
 
 from carhub.db import get_engine
-from carhub.pipeline import tc_recalls
+from carhub.pipeline import nhtsa_recalls, tc_recalls
 from carhub.pipeline.runs import RunStats
 
 log = logging.getLogger("carhub.pipeline")
@@ -22,6 +23,7 @@ log = logging.getLogger("carhub.pipeline")
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 PIPELINES: dict[str, Callable[[Engine, Path | None], RunStats]] = {
+    "nhtsa-recalls": nhtsa_recalls.run,
     "tc-recalls": tc_recalls.run,
 }
 

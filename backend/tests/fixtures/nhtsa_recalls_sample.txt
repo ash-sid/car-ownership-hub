@@ -1,0 +1,6 @@
+1	23V123000	TOYOTA	RAV4	2021	23TA05	STEERING	MAKER INC			V	1000				20230301				Defect.	Crash risk.	Dealers will repair.						No	No
+2	23V123000	TOYOTA	RAV4	2021	23TA05	SUSPENSION:FRONT	MAKER INC			V	1000				20230301				Defect.	Crash risk.	Dealers will repair.						No	No
+3	23V123000	TOYOTA	RAV4	2022	23TA05	STEERING	MAKER INC			V	1000				20230301				Defect.	Crash risk.	Dealers will repair.						No	No
+4	23E001000	ACME	WIDGET	2021		EQUIPMENT	MAKER INC			E	1000				20230301				Defect.	Crash risk.	Dealers will repair.						No	No
+5	23V200000	FORD	F-150	9999		ENGINE	MAKER INC			V	1000				20230301				Defect.	Crash risk.	Dealers will repair.						No	No
+6	23V300000	FORD	F-150	2020		ELECTRICAL SYSTEM	MAKER INC			V					00000000				Defect.		Dealers will repair.						No	No

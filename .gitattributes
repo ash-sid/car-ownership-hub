@@ -2,3 +2,5 @@
 *.png binary
 *.jpg binary
 *.zip binary
+# Test fixtures keep the exact bytes of the source files (e.g. CRLF line endings).
+backend/tests/fixtures/** -text
