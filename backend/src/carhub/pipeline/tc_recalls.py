@@ -22,6 +22,7 @@ from carhub.pipeline.recalls import RecallRow, load_recalls
 
 __all__ = ["IngestError", "RecallRow", "parse", "run"]
 from carhub.pipeline.runs import RunStats, track_run
+from carhub.services import matching
 
 log = logging.getLogger(__name__)
 
@@ -94,6 +95,8 @@ def run(engine: Engine, file: Path | None = None) -> RunStats:
         skipped = SkipCounter()
         with path.open(encoding="utf-8-sig", newline="") as fh, engine.begin() as conn:
             load_recalls(conn, SOURCE, parse(fh, skipped), stats)
+            # Same transaction: a recall is never visible without its matches.
+            matching.match(conn)
         stats.rows_skipped = skipped.total
         stats.rows_read += skipped.total
         if skipped.reasons:

@@ -10,13 +10,15 @@ from carhub.api.deps import CurrentUser, get_vin_decoder
 from carhub.db import get_session
 from carhub.models import Vehicle
 from carhub.schemas.garage import (
+    MatchedRecallOut,
     OdometerIn,
     OdometerOut,
     VehicleCreate,
     VehicleOut,
     VehicleUpdate,
 )
-from carhub.services import garage
+from carhub.schemas.vehicles import RecallOut
+from carhub.services import garage, matching
 from carhub.services.vin import (
     InvalidVinError,
     VinDecoder,
@@ -44,10 +46,22 @@ def owned_vehicle(vehicle_id: int, user: CurrentUser, session: DbSession) -> Veh
 OwnedVehicle = Annotated[Vehicle, Depends(owned_vehicle)]
 
 
+def _vehicle_out(vehicle: Vehicle, recall_count: int) -> VehicleOut:
+    out = VehicleOut.model_validate(vehicle)
+    out.recall_count = recall_count
+    return out
+
+
+def _with_count(session: Session, vehicle: Vehicle) -> VehicleOut:
+    return _vehicle_out(vehicle, matching.recall_counts(session, [vehicle.id]).get(vehicle.id, 0))
+
+
 @router.get("/vehicles")
 def list_vehicles(user: CurrentUser, session: DbSession) -> list[VehicleOut]:
-    """Your vehicles, oldest first."""
-    return [VehicleOut.model_validate(v) for v in garage.list_vehicles(session, user)]
+    """Your vehicles, oldest first, each with the number of recalls that apply to it."""
+    vehicles = garage.list_vehicles(session, user)
+    counts = matching.recall_counts(session, [v.id for v in vehicles])
+    return [_vehicle_out(v, counts.get(v.id, 0)) for v in vehicles]
 
 
 @router.post(
@@ -65,7 +79,11 @@ def add_vehicle(
     session: DbSession,
     decoder: Annotated[VinDecoder, Depends(get_vin_decoder)],
 ) -> VehicleOut:
-    """Add a vehicle by VIN (decoded with vPIC) or by make, model and year."""
+    """Add a vehicle by VIN (decoded with vPIC) or by make, model and year.
+
+    The vehicle is matched against every known recall straight away; see
+    ``GET /garage/vehicles/{id}/recalls``.
+    """
     try:
         vehicle = garage.add_vehicle(
             session,
@@ -86,12 +104,25 @@ def add_vehicle(
     except garage.DuplicateVinError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, DUPLICATE_VIN) from exc
     session.commit()
-    return VehicleOut.model_validate(vehicle)
+    return _with_count(session, vehicle)
 
 
 @router.get("/vehicles/{vehicle_id}", responses=NOT_FOUND)
-def get_vehicle(vehicle: OwnedVehicle) -> VehicleOut:
-    return VehicleOut.model_validate(vehicle)
+def get_vehicle(vehicle: OwnedVehicle, session: DbSession) -> VehicleOut:
+    return _with_count(session, vehicle)
+
+
+@router.get("/vehicles/{vehicle_id}/recalls", responses=NOT_FOUND)
+def vehicle_recalls(vehicle: OwnedVehicle, session: DbSession) -> list[MatchedRecallOut]:
+    """Recalls (NHTSA and Transport Canada) that apply to this vehicle, newest first.
+
+    Public data says which vehicles a recall covers, not whether a particular car has
+    already been repaired: check with a dealer using the VIN.
+    """
+    return [
+        MatchedRecallOut(**RecallOut.model_validate(recall).model_dump(), matched_at=matched_at)
+        for recall, matched_at in garage.matched_recalls(session, vehicle)
+    ]
 
 
 @router.patch("/vehicles/{vehicle_id}", responses=NOT_FOUND)
@@ -100,7 +131,7 @@ def update_vehicle(body: VehicleUpdate, vehicle: OwnedVehicle, session: DbSessio
     nickname = body.nickname.strip() if body.nickname else ""
     vehicle.nickname = nickname or None
     session.commit()
-    return VehicleOut.model_validate(vehicle)
+    return _with_count(session, vehicle)
 
 
 @router.delete(

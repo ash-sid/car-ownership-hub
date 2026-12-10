@@ -1,13 +1,14 @@
 """A user's garage: their vehicles and odometer readings."""
 
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from carhub.models import OdometerReading, User, Vehicle
+from carhub.models import OdometerReading, Recall, User, Vehicle, VehicleRecallMatch
 from carhub.naming import clean_name, name_key
+from carhub.services import matching
 from carhub.services.vehicles import resolve_vehicle_key
 from carhub.services.vin import VinDecoder, normalize_vin
 
@@ -66,6 +67,7 @@ def add_vehicle(
     except IntegrityError as exc:
         session.rollback()
         raise DuplicateVinError(normalized_vin) from exc
+    matching.match(session, vehicle_ids=[vehicle.id])
     return vehicle
 
 
@@ -105,6 +107,17 @@ def add_odometer_reading(
     session.add(reading)
     session.flush()
     return reading
+
+
+def matched_recalls(session: Session, vehicle: Vehicle) -> list[tuple[Recall, datetime]]:
+    """Recalls matched to this vehicle with when they were matched, newest recall first."""
+    rows = session.execute(
+        select(Recall, VehicleRecallMatch.matched_at)
+        .join(VehicleRecallMatch, VehicleRecallMatch.recall_id == Recall.id)
+        .where(VehicleRecallMatch.vehicle_id == vehicle.id)
+        .order_by(Recall.recall_date.desc().nulls_last(), Recall.source, Recall.id)
+    )
+    return [(recall, matched_at) for recall, matched_at in rows.all()]
 
 
 def list_odometer_readings(session: Session, vehicle: Vehicle) -> list[OdometerReading]:
