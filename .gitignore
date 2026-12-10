@@ -20,7 +20,8 @@ __pycache__/
 htmlcov/
 
 # Data downloads
-data/
+/data/
+/backend/data/
 
 # Node
 node_modules/

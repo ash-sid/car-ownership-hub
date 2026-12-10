@@ -1,7 +1,8 @@
 """SQLAlchemy models. Import every model module here so Alembic sees the full metadata."""
 
+from carhub.models.alias import ModelAlias
 from carhub.models.base import Base
 from carhub.models.ingestion import IngestionRun
 from carhub.models.recall import Recall
 
-__all__ = ["Base", "IngestionRun", "Recall"]
+__all__ = ["Base", "IngestionRun", "ModelAlias", "Recall"]

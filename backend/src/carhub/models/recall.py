@@ -25,9 +25,12 @@ class Recall(Base):
     """A recall campaign as it applies to one make, model and model-year range.
 
     ``make`` and ``model`` keep the source's spelling (tidied up) for display.
-    ``make_key`` and ``model_key`` are the normalized forms used to match recalls
-    to vehicles across sources. Free-text fields from the sources are ``text`` rather
-    than length-limited, because the published field sizes aren't always respected.
+    ``raw_make_key`` and ``raw_model_key`` are those names reduced to letters and
+    digits. ``make_key`` and ``model_key`` are the canonical keys after applying
+    ``model_aliases``; they are what vehicles are matched on.
+
+    Free-text fields from the sources are ``text`` rather than length-limited,
+    because the published field sizes aren't always respected.
     """
 
     __tablename__ = "recalls"
@@ -43,6 +46,8 @@ class Recall(Base):
     campaign_number: Mapped[str] = mapped_column(String(32))
     make: Mapped[str] = mapped_column(Text)
     model: Mapped[str] = mapped_column(Text)
+    raw_make_key: Mapped[str] = mapped_column(Text)
+    raw_model_key: Mapped[str] = mapped_column(Text)
     make_key: Mapped[str] = mapped_column(Text)
     model_key: Mapped[str] = mapped_column(Text)
     year_from: Mapped[int] = mapped_column(SmallInteger)

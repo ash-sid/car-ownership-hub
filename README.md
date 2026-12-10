@@ -34,6 +34,7 @@ Each pipeline downloads the latest public file, loads it, and records the run in
 `ingestion_runs` table. Reruns are safe: unchanged rows are left alone.
 
 ```powershell
+docker compose exec api python -m carhub.pipeline model-aliases
 docker compose exec api python -m carhub.pipeline tc-recalls
 docker compose exec api python -m carhub.pipeline nhtsa-recalls
 ```
@@ -80,8 +81,19 @@ Transport Canada publishes recalls only, not owner complaints.
    `ingestion_runs`. The load runs in a single transaction, so a failed run leaves the
    table as it was.
 
-Makes and models are stored as published (tidied) for display. Matching uses a
-normalized key with only letters and digits, so `F-150` and `F150` compare equal.
+### Matching names across sources
+
+Makes and models are stored as published (tidied) for display. Each name is also
+reduced to a key with only letters and digits, so `F-150` and `F150` compare equal.
+
+Some differences need more than that. NHTSA lists Mercedes-Benz recalls by trim
+(`C 300`, `AMG C43`) while Transport Canada uses the class (`C CLASS`). Mitsubishi
+sells the Outlander Sport as the RVR in Canada. A curated alias list
+([`model_aliases.csv`](backend/src/carhub/pipeline/data/model_aliases.csv)) maps these to
+one canonical name. Make-only aliases (`CHEVY` → `CHEVROLET`) apply first, then model
+aliases. The resolution lives in one SQL function, `canonical_vehicle_key()`, used by
+every ingest and for user-entered vehicles. Rows keep their raw key next to the
+canonical one, so reloading the alias list re-keys existing data in place.
 
 ## Project layout
 
