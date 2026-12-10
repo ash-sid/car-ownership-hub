@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 import jwt
 from pwdlib import PasswordHash
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from carhub.config import get_settings
@@ -68,7 +69,12 @@ def register(session: Session, email: str, password: str) -> User:
         raise EmailTakenError(email)
     user = User(email=email, password_hash=hash_password(password))
     session.add(user)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        # A concurrent sign-up for the same email committed first.
+        session.rollback()
+        raise EmailTakenError(email) from exc
     return user
 
 

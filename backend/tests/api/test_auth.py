@@ -120,3 +120,16 @@ def test_missing_secret_fails_fast(monkeypatch: pytest.MonkeyPatch) -> None:
     finally:
         monkeypatch.undo()
         get_settings.cache_clear()
+
+
+def test_register_race_on_the_unique_index_is_a_conflict(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two sign-ups for one email can both pass the existence check; the unique index
+    must still turn the loser into EmailTakenError, not a server error."""
+    auth.register(session, "race@example.com", PASSWORD)
+    # Simulate the other request having checked before this one committed.
+    monkeypatch.setattr(Session, "scalar", lambda *_args, **_kwargs: None)
+
+    with pytest.raises(auth.EmailTakenError):
+        auth.register(session, "race@example.com", PASSWORD)
