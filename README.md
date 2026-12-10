@@ -51,6 +51,18 @@ cd backend
 uv run python -m carhub.pipeline tc-recalls --file C:\path\to\vrdb_full_monthly.csv
 ```
 
+### Looking up a vehicle
+
+```powershell
+curl "http://localhost:8000/vehicles/lookup?make=Honda&model=CR-V&year=2017"
+```
+
+This returns every NHTSA and Transport Canada recall covering that model year, plus a
+complaint summary: totals (crashes, fires, injuries, deaths) and the five
+most-complained-about systems. NHTSA files one complaint that names several components
+as several lines, so totals count complaints once while the ranking counts each
+component mention.
+
 ### Tests
 
 Tests run against the `carhub_test` database, which Compose creates on first start.
@@ -119,6 +131,8 @@ canonical one, so reloading the alias list re-keys existing data in place.
 backend/
   src/carhub/
     api/          FastAPI app and routers
+    schemas/      Pydantic response models
+    services/     queries and business logic
     models/       SQLAlchemy models
     pipeline/     ingest pipelines (python -m carhub.pipeline)
   alembic/        database migrations
