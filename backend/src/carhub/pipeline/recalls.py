@@ -10,16 +10,13 @@ updated, and only genuinely new rows are inserted.
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
 
 from sqlalchemy import Connection, text
 
 from carhub.naming import clean_name, name_key
+from carhub.pipeline.errors import IngestError
 from carhub.pipeline.runs import RunStats
-
-
-class IngestError(Exception):
-    """The input failed validation; nothing was written."""
+from carhub.pipeline.staging import copy_into_staging
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,16 +138,9 @@ def load_recalls(conn: Connection, source: str, rows: Iterable[RecallRow], stats
     Runs inside the caller's transaction: if anything fails, nothing is written.
     Updates ``stats`` with rows read, inserted and updated, and the new recall ids.
     """
-    conn.execute(text(_CREATE_STAGING))
-    driver_conn: Any = conn.connection.driver_connection
-    columns = ", ".join(_STAGING_COLUMNS)
-    with (
-        driver_conn.cursor() as cur,
-        cur.copy(f"COPY stg_recalls ({columns}) FROM STDIN") as copy,
-    ):
-        for row in rows:
-            copy.write_row(_staging_tuple(row))
-            stats.rows_read += 1
+    stats.rows_read += copy_into_staging(
+        conn, _CREATE_STAGING, "stg_recalls", _STAGING_COLUMNS, rows, _staging_tuple
+    )
 
     if stats.rows_read == 0:
         raise IngestError("The source file contained no usable recall rows.")

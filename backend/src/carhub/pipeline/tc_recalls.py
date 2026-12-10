@@ -16,8 +16,9 @@ from sqlalchemy import Engine
 
 from carhub.config import get_settings
 from carhub.pipeline.download import download
+from carhub.pipeline.errors import IngestError
 from carhub.pipeline.parsing import SkipCounter, blank_to_none, parse_date, parse_int
-from carhub.pipeline.recalls import IngestError, RecallRow, load_recalls
+from carhub.pipeline.recalls import RecallRow, load_recalls
 
 __all__ = ["IngestError", "RecallRow", "parse", "run"]
 from carhub.pipeline.runs import RunStats, track_run
