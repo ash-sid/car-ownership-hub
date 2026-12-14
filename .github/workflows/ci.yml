@@ -29,8 +29,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      mailpit:
+        image: axllent/mailpit:latest
+        ports:
+          - 1025:1025
+          - 8025:8025
     env:
       TEST_DATABASE_URL: postgresql+psycopg://carhub:carhub@localhost:5432/carhub_test
+      # Lets the end-to-end email test send through a real SMTP server.
+      MAILPIT_URL: http://localhost:8025
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2

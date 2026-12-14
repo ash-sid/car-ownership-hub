@@ -7,8 +7,9 @@ The alias list is a CSV checked into the repository
 
 Loading replaces the whole table, then recomputes the canonical keys of every
 already-loaded row so new aliases apply retroactively, and matches any recalls that
-now line up with saved vehicles. Existing matches are kept even if a re-key means
-they would no longer match: owners may already have been told about them.
+now line up with saved vehicles (queueing alerts for them). Existing matches are kept
+even if a re-key means they would no longer match: owners may already have been told
+about them.
 """
 
 import csv
@@ -22,7 +23,7 @@ from sqlalchemy import Connection, Engine, delete, insert, text
 from carhub.models import ModelAlias
 from carhub.naming import clean_name, name_key
 from carhub.pipeline.runs import RunStats, track_run
-from carhub.services import matching
+from carhub.services import matching, notifications
 
 log = logging.getLogger(__name__)
 
@@ -139,5 +140,5 @@ def run(engine: Engine, file: Path | None = None) -> RunStats:
             stats.rows_inserted = len(aliases)
             stats.rows_updated = refresh_canonical_keys(conn)
             # Re-keyed rows can line up with vehicles they didn't match before.
-            matching.match(conn)
+            notifications.enqueue_recall_alerts(conn, matching.match(conn))
     return stats
