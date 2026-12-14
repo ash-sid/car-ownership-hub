@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from carhub.models import OdometerReading, Recall, User, Vehicle, VehicleRecallMatch
 from carhub.naming import clean_name, name_key
-from carhub.services import matching
+from carhub.services import matching, notifications
 from carhub.services.vehicles import resolve_vehicle_key
 from carhub.services.vin import VinDecoder, normalize_vin
 
@@ -67,7 +67,12 @@ def add_vehicle(
     except IntegrityError as exc:
         session.rollback()
         raise DuplicateVinError(normalized_vin) from exc
-    matching.match(session, vehicle_ids=[vehicle.id])
+    # One summary email of the recalls already listed for it (sent by the worker).
+    notifications.enqueue_recall_alerts(
+        session,
+        matching.match(session, vehicle_ids=[vehicle.id]),
+        notifications.AlertReason.VEHICLE_ADDED,
+    )
     return vehicle
 
 

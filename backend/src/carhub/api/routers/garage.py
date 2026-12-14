@@ -108,7 +108,8 @@ def add_vehicle(
     """Add a vehicle by VIN (decoded with vPIC) or by make, model and year.
 
     The vehicle is matched against every known recall straight away; see
-    ``GET /garage/vehicles/{id}/recalls``.
+    ``GET /garage/vehicles/{id}/recalls``. If any apply, the owner also gets one
+    summary email listing them, and later an email whenever a new recall applies.
     """
     try:
         vehicle = garage.add_vehicle(

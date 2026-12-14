@@ -24,11 +24,19 @@ def run_ingest(ctx: JobContext) -> None:
 
 
 def notify_recall(ctx: JobContext, sender: EmailSender) -> None:
-    """Email an owner about a matched recall. Payload: ``{"match_id": <id>}``."""
+    """Email an owner about a matched recall.
+
+    Payload: ``{"match_id": <id>}``, plus ``"reason": "vehicle_added"`` for the summary
+    sent when a vehicle is added.
+    """
     match_id = ctx.job.payload.get("match_id")
     if not isinstance(match_id, int):
         raise InvalidJobError(f"Bad match_id {match_id!r}")
-    notifications.send_recall_alert(ctx.engine, match_id, sender)
+    try:
+        reason = notifications.AlertReason(ctx.job.payload.get("reason", "new_recall"))
+    except ValueError as exc:
+        raise InvalidJobError(str(exc)) from exc
+    notifications.send_recall_alert(ctx.engine, match_id, sender, reason)
 
 
 def default_handlers(sender: EmailSender | None = None) -> dict[str, Handler]:

@@ -109,14 +109,62 @@ def test_ingest_queues_one_alert_per_new_match(
     assert len(alert_jobs(session)) == 1
 
 
-def test_adding_a_vehicle_does_not_email_recalls_shown_right_away(
+def test_adding_a_vehicle_sends_one_summary_of_its_recalls(
     api: TestClient, owner: Headers, engine: Engine, session: Session
 ) -> None:
     tc_recalls.run(engine, TC)
     add_vehicle(api, owner)
+    sender = FakeSender()
 
-    assert len(matches(session)) == 1
+    drain(engine, sender)
+    requeue_all(engine)
+    drain(engine, sender)
+
+    [message] = sender.sent
+    assert message["Subject"] == "1 recall listed for your 2021 HONDA CIVIC"
+    body = message.get_content()
+    assert body.startswith("You added your 2021 HONDA CIVIC to your garage.")
+    assert "Transport Canada 2023123" in body
+    assert [j.payload["reason"] for j in alert_jobs(session)] == ["vehicle_added"]
+    assert matches(session)[0].notified_at is not None
+
+
+def test_adding_a_vehicle_without_recalls_sends_nothing(
+    api: TestClient, owner: Headers, engine: Engine, session: Session
+) -> None:
+    tc_recalls.run(engine, TC)
+    add_vehicle(api, owner, year=2015)
+
     assert alert_jobs(session) == []
+
+
+def test_summary_skips_recalls_marked_before_it_was_sent(
+    api: TestClient, owner: Headers, engine: Engine
+) -> None:
+    tc_recalls.run(engine, TC)
+    civic = add_vehicle(api, owner)
+    [recall] = api.get(f"/garage/vehicles/{civic}/recalls", headers=owner).json()["recalls"]
+    api.patch(
+        f"/garage/vehicles/{civic}/recalls/{recall['id']}",
+        json={"status": "not_applicable"},
+        headers=owner,
+    )
+    sender = FakeSender()
+
+    drain(engine, sender)
+
+    assert sender.sent == []
+
+
+def test_alert_job_with_an_unknown_reason_fails_without_retrying(
+    engine: Engine, session: Session
+) -> None:
+    with engine.begin() as conn:
+        queue.enqueue(conn, notifications.NOTIFY_RECALL, {"match_id": 1, "reason": "spam"})
+
+    drain(engine, FakeSender())
+
+    assert [j.status for j in alert_jobs(session)] == ["failed"]
 
 
 def test_alert_is_emailed_to_the_owner(engine: Engine, session: Session, civic: int) -> None:

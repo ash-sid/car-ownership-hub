@@ -250,8 +250,10 @@ accepted the message but before the commit, the retry sends a second copy. A dat
 transaction can't include the mail server's acceptance, so this can't be closed
 completely.
 
-Vehicles added to a garage are matched immediately and their recalls appear in the
-response, so only recalls that start to apply later are emailed.
+Adding a vehicle matches it immediately. If any recalls apply, the owner gets one
+summary email listing them ("2 recalls listed for your 2017 HONDA CR-V"), and after that
+an email whenever a new recall applies. A recall marked fixed or not applicable before
+the summary goes out is left out of it.
 
 ### One recall, two publishers
 

@@ -44,6 +44,11 @@ NOTIFY_MAX_ATTEMPTS = 10
 _MAX_SUBJECT_COMPONENT = 60
 
 
+class AlertReason(StrEnum):
+    NEW_RECALL = "new_recall"  # a recall started to apply to a saved vehicle
+    VEHICLE_ADDED = "vehicle_added"  # summary of the recalls listed for a new vehicle
+
+
 class AlertOutcome(StrEnum):
     SENT = "sent"
     ALREADY_SENT = "already_sent"
@@ -52,14 +57,19 @@ class AlertOutcome(StrEnum):
     GONE = "gone"  # the vehicle (and so the match) was deleted
 
 
-def enqueue_recall_alerts(conn: Connection | Session, match_ids: Iterable[int]) -> list[int]:
+def enqueue_recall_alerts(
+    conn: Connection | Session,
+    match_ids: Iterable[int],
+    reason: AlertReason = AlertReason.NEW_RECALL,
+) -> list[int]:
     """Queue one alert job per new match, in the caller's transaction."""
+    payload_extra = {} if reason is AlertReason.NEW_RECALL else {"reason": reason.value}
     return enqueue_many(
         conn,
         (
             NewJob(
                 NOTIFY_RECALL,
-                {"match_id": match_id},
+                {"match_id": match_id, **payload_extra},
                 dedupe_key=f"{NOTIFY_RECALL}:{match_id}",
                 max_attempts=NOTIFY_MAX_ATTEMPTS,
             )
@@ -68,7 +78,12 @@ def enqueue_recall_alerts(conn: Connection | Session, match_ids: Iterable[int]) 
     )
 
 
-def send_recall_alert(engine: Engine, match_id: int, sender: EmailSender) -> AlertOutcome:
+def send_recall_alert(
+    engine: Engine,
+    match_id: int,
+    sender: EmailSender,
+    reason: AlertReason = AlertReason.NEW_RECALL,
+) -> AlertOutcome:
     """Email the owner about this match and any others of the vehicle still waiting,
     unless that already happened or isn't needed."""
     with Session(engine) as session, session.begin():
@@ -98,7 +113,7 @@ def send_recall_alert(engine: Engine, match_id: int, sender: EmailSender) -> Ale
 
         if news:
             user = session.get_one(User, vehicle.user_id)
-            sender.send(build_recall_email(user, vehicle, group_same(news)))
+            sender.send(build_recall_email(user, vehicle, group_same(news), reason))
             log.info("Sent a recall alert for vehicle %d (%d recalls)", vehicle.id, len(news))
         for match, _ in pending:
             match.notified_at = func.now()
@@ -154,14 +169,26 @@ def official_recall_url(recall: Recall) -> str:
 
 
 def build_recall_email(
-    user: User, vehicle: Vehicle, groups: Sequence[Sequence[Recall]]
+    user: User,
+    vehicle: Vehicle,
+    groups: Sequence[Sequence[Recall]],
+    reason: AlertReason = AlertReason.NEW_RECALL,
 ) -> EmailMessage:
     """A plain-text alert listing recalls on one vehicle. Each group is one recall,
     possibly published by both sources."""
     if not groups:
         raise ValueError("No recalls to send.")
     name = vehicle_name(vehicle)
-    if len(groups) == 1:
+    count = "1 recall" if len(groups) == 1 else f"{len(groups)} recalls"
+    if reason is AlertReason.VEHICLE_ADDED:
+        subject = f"{count.capitalize()} listed for your {name}"
+        lines = [
+            f"You added your {name} to your garage. Public recall data lists {count} "
+            "for it, described below. From now on you'll get an email when a new recall "
+            "applies.",
+            "",
+        ]
+    elif len(groups) == 1:
         component = _short_component(groups[0][0])
         subject = f"Recall for your {name}" + (f": {component}" if component else "")
         lines = [f"A safety recall applies to your {name}.", ""]
