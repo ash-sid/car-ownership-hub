@@ -1,21 +1,28 @@
-"""Emailing owners when a recall starts to apply to one of their vehicles.
+"""Emailing owners when recalls start to apply to one of their vehicles.
 
 Each new vehicle-recall match gets one ``notify_recall`` job, queued in the same
-transaction that created the match. The job sends at most one email per match:
+transaction that created the match. When a job runs, it emails about *every* match of
+that vehicle still waiting for an alert, so an ingest that adds several recalls to one
+car sends one email, and the other jobs find nothing left to do. A recall that both
+NHTSA and Transport Canada publish is shown once (see :mod:`recall_pairing`), and a
+record whose twin the owner was already told about, or already handled, isn't sent
+again.
 
-* the match row is locked (``SELECT ... FOR UPDATE``) for the whole send, so two
-  workers running the same job queue up behind each other;
-* the email is skipped if ``notified_at`` is already set, and ``notified_at`` is set
-  in the same transaction as the send.
+At most one email covers each match:
+
+* the vehicle row is locked (``SELECT ... FOR UPDATE``) for the whole send, so jobs for
+  the same vehicle queue up behind each other;
+* only matches with ``notified_at`` unset are included, and ``notified_at`` is set in
+  the same transaction as the send.
 
 The one gap left is a crash after the SMTP server accepted the message but before
 the transaction committed. The job would then run again and send a second copy.
-No mail system can close that gap fully. A local transaction can't also commit the
-remote SMTP server's acceptance.
+A local transaction can't also commit the remote SMTP server's acceptance, so this
+gap can't be closed completely.
 """
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from email.message import EmailMessage
 from enum import StrEnum
 
@@ -25,6 +32,7 @@ from sqlalchemy.orm import Session
 from carhub.models import Recall, User, Vehicle, VehicleRecallMatch
 from carhub.services import recall_notice
 from carhub.services.email import EmailSender
+from carhub.services.recall_pairing import group_same, same_recall
 from carhub.worker.queue import NewJob, enqueue_many
 
 log = logging.getLogger(__name__)
@@ -39,6 +47,7 @@ _MAX_SUBJECT_COMPONENT = 60
 class AlertOutcome(StrEnum):
     SENT = "sent"
     ALREADY_SENT = "already_sent"
+    COVERED = "covered"  # another job's email already included it, or its twin
     NOT_NEEDED = "not_needed"  # the owner already marked it fixed or not applicable
     GONE = "gone"  # the vehicle (and so the match) was deleted
 
@@ -60,32 +69,43 @@ def enqueue_recall_alerts(conn: Connection | Session, match_ids: Iterable[int]) 
 
 
 def send_recall_alert(engine: Engine, match_id: int, sender: EmailSender) -> AlertOutcome:
-    """Email the owner about one match, unless that already happened or isn't needed."""
+    """Email the owner about this match and any others of the vehicle still waiting,
+    unless that already happened or isn't needed."""
     with Session(engine) as session, session.begin():
-        row = session.execute(
-            select(VehicleRecallMatch, Vehicle, Recall, User)
-            .join(Vehicle, Vehicle.id == VehicleRecallMatch.vehicle_id)
-            .join(Recall, Recall.id == VehicleRecallMatch.recall_id)
-            .join(User, User.id == Vehicle.user_id)
+        vehicle = session.scalars(
+            select(Vehicle)
+            .join(VehicleRecallMatch, VehicleRecallMatch.vehicle_id == Vehicle.id)
             .where(VehicleRecallMatch.id == match_id)
-            .with_for_update(of=VehicleRecallMatch)
+            .with_for_update(of=Vehicle)
         ).one_or_none()
-        if row is None:
+        if vehicle is None:
             return AlertOutcome.GONE
-        match, vehicle, recall, user = row
-        if match.notified_at is not None:
+        rows = session.execute(
+            select(VehicleRecallMatch, Recall)
+            .join(Recall, Recall.id == VehicleRecallMatch.recall_id)
+            .where(VehicleRecallMatch.vehicle_id == vehicle.id)
+            .order_by(Recall.recall_date.desc().nulls_last(), Recall.id)
+        ).all()
+        trigger = next(m for m, _ in rows if m.id == match_id)
+        if trigger.notified_at is not None:
             return AlertOutcome.ALREADY_SENT
-        if match.status != "needs_attention":
+
+        waiting = [(m, r) for m, r in rows if m.notified_at is None]
+        pending = [(m, r) for m, r in waiting if m.status == "needs_attention"]
+        # Told about, or handled by the owner: a twin of one of these isn't news.
+        settled = [r for m, r in rows if m.notified_at is not None or m.status != "needs_attention"]
+        news = [r for _, r in pending if not any(same_recall(r, s) for s in settled)]
+
+        if news:
+            user = session.get_one(User, vehicle.user_id)
+            sender.send(build_recall_email(user, vehicle, group_same(news)))
+            log.info("Sent a recall alert for vehicle %d (%d recalls)", vehicle.id, len(news))
+        for match, _ in pending:
+            match.notified_at = func.now()
+        if trigger.status != "needs_attention":
             return AlertOutcome.NOT_NEEDED
-        sender.send(build_recall_email(user, vehicle, recall))
-        match.notified_at = func.now()
-        log.info(
-            "Sent recall alert for match %d (%s %s)",
-            match_id,
-            recall.source,
-            recall.campaign_number,
-        )
-    return AlertOutcome.SENT
+        sent_trigger = any(r.id == trigger.recall_id for r in news)
+    return AlertOutcome.SENT if sent_trigger else AlertOutcome.COVERED
 
 
 def vehicle_name(vehicle: Vehicle) -> str:
@@ -93,47 +113,76 @@ def vehicle_name(vehicle: Vehicle) -> str:
     return f"{name} ({vehicle.nickname})" if vehicle.nickname else name
 
 
-def build_recall_email(user: User, vehicle: Vehicle, recall: Recall) -> EmailMessage:
-    """A plain-text alert about one recall on one vehicle."""
+def _issued(recall: Recall) -> str:
+    return f" (issued {recall.recall_date.isoformat()})" if recall.recall_date else ""
+
+
+def _publisher(recall: Recall) -> str:
+    return "NHTSA" if recall.source == "NHTSA" else "Transport Canada"
+
+
+def _short_component(recall: Recall) -> str:
     component = (recall.component or "").split(";")[0].strip()
     if len(component) > _MAX_SUBJECT_COMPONENT:
         component = component[: _MAX_SUBJECT_COMPONENT - 1].rstrip() + "…"
-    subject = f"Recall for your {vehicle_name(vehicle)}"
-    if component:
-        subject += f": {component}"
+    return component
 
-    publisher = "NHTSA" if recall.source == "NHTSA" else "Transport Canada"
-    issued = f" (issued {recall.recall_date.isoformat()})" if recall.recall_date else ""
-    lines = [
-        f"A safety recall applies to your {vehicle_name(vehicle)}.",
-        "",
-        f"Recall: {publisher} {recall.campaign_number}{issued}",
-    ]
-    if recall.component:
-        lines.append(f"Component: {recall.component}")
+
+def _describe(group: Sequence[Recall]) -> list[str]:
+    main, *others = group
+    lines = [f"Recall: {_publisher(main)} {main.campaign_number}{_issued(main)}"]
+    if main.component:
+        lines.append(f"Component: {main.component}")
     for heading, text in (
-        ("Summary", recall.summary),
-        ("Consequence", recall.consequence),
-        ("Remedy", recall.remedy),
+        ("Summary", main.summary),
+        ("Consequence", main.consequence),
+        ("Remedy", main.remedy),
     ):
         if text:
             lines += ["", f"{heading}:", text]
-    official_url = recall_notice.official_recall_url(recall.source, recall.campaign_number)
-    lines += [
-        "",
-        f"Official recall page: {official_url}",
-        "",
-        recall_notice.DISCLAIMER,
-        "",
-    ]
+    lines += ["", f"Official recall page: {official_recall_url(main)}"]
+    for other in others:
+        lines += [
+            f"Also published by {_publisher(other)} as {other.campaign_number}{_issued(other)}:",
+            f"  {official_recall_url(other)}",
+        ]
+    return lines
+
+
+def official_recall_url(recall: Recall) -> str:
+    return recall_notice.official_recall_url(recall.source, recall.campaign_number)
+
+
+def build_recall_email(
+    user: User, vehicle: Vehicle, groups: Sequence[Sequence[Recall]]
+) -> EmailMessage:
+    """A plain-text alert listing recalls on one vehicle. Each group is one recall,
+    possibly published by both sources."""
+    if not groups:
+        raise ValueError("No recalls to send.")
+    name = vehicle_name(vehicle)
+    if len(groups) == 1:
+        component = _short_component(groups[0][0])
+        subject = f"Recall for your {name}" + (f": {component}" if component else "")
+        lines = [f"A safety recall applies to your {name}.", ""]
+    else:
+        subject = f"{len(groups)} recalls for your {name}"
+        lines = [f"{len(groups)} safety recalls apply to your {name}.", ""]
+
+    for number, group in enumerate(groups, start=1):
+        if len(groups) > 1:
+            lines += [f"--- {number} of {len(groups)} ---", ""]
+        lines += [*_describe(group), ""]
+
+    lines += [recall_notice.DISCLAIMER, ""]
     for check in recall_notice.VIN_CHECKS:
         lines.append(f"- {check.label}: {check.how}")
         if check.url:  # on its own line, so mail clients link it cleanly
             lines.append(f"  {check.url}")
     lines += [
         "",
-        "Once the repair is done, or if the recall doesn't cover your car, mark it in "
-        "your garage so it stops counting as needing attention.",
+        "Once a repair is done, or if a recall doesn't cover your car, mark it in your "
+        "garage so it stops counting as needing attention.",
         "",
         "Car Ownership Hub",
     ]

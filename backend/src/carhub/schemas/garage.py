@@ -67,11 +67,24 @@ class OdometerOut(BaseModel):
 MatchStatus = Literal["needs_attention", "fixed", "not_applicable"]
 
 
+class RecallRefOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    source: Literal["NHTSA", "TC"]
+    campaign_number: str
+
+
 class MatchedRecallOut(RecallOut):
     matched_at: datetime
     status: MatchStatus
     status_set_at: datetime | None
     note: str | None
+    also_published_as: list[RecallRefOut] = Field(
+        default_factory=list,
+        description="The same recall as published by the other source, if it applies "
+        "to this vehicle too (matched by manufacturer code, or by date and system).",
+    )
 
 
 class VehicleRecallsOut(BaseModel):
