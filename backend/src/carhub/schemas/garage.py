@@ -1,11 +1,11 @@
 """Request and response models for the garage."""
 
 from datetime import date, datetime
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from carhub.schemas.vehicles import RecallOut
+from carhub.schemas.vehicles import RecallNoticeOut, RecallOut
 
 MAX_ODOMETER_KM = 2_000_000
 
@@ -45,7 +45,10 @@ class VehicleOut(BaseModel):
     make_key: str
     model_key: str
     created_at: datetime
-    recall_count: int = 0
+    recall_count: int = Field(default=0, description="Recalls that apply to this vehicle.")
+    recalls_needing_attention: int = Field(
+        default=0, description="Of those, the ones not marked fixed or not applicable."
+    )
 
 
 class OdometerIn(BaseModel):
@@ -61,5 +64,32 @@ class OdometerOut(BaseModel):
     read_on: date
 
 
+MatchStatus = Literal["needs_attention", "fixed", "not_applicable"]
+
+
 class MatchedRecallOut(RecallOut):
     matched_at: datetime
+    status: MatchStatus
+    status_set_at: datetime | None
+    note: str | None
+
+
+class VehicleRecallsOut(BaseModel):
+    vehicle_id: int
+    recalls: list[MatchedRecallOut]
+    notice: RecallNoticeOut = Field(default_factory=RecallNoticeOut)
+
+
+class MatchStatusUpdate(BaseModel):
+    """Send ``status``, ``note`` or both. A null ``note`` clears it."""
+
+    status: MatchStatus | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("Give a status, a note or both.")
+        if "status" in self.model_fields_set and self.status is None:
+            raise ValueError("status can't be null.")
+        return self

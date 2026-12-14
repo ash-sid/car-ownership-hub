@@ -3,18 +3,21 @@
 from datetime import date
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from carhub.api.deps import CurrentUser, get_vin_decoder
 from carhub.db import get_session
-from carhub.models import Vehicle
+from carhub.models import Recall, Vehicle, VehicleRecallMatch
 from carhub.schemas.garage import (
     MatchedRecallOut,
+    MatchStatus,
+    MatchStatusUpdate,
     OdometerIn,
     OdometerOut,
     VehicleCreate,
     VehicleOut,
+    VehicleRecallsOut,
     VehicleUpdate,
 )
 from carhub.schemas.vehicles import RecallOut
@@ -46,22 +49,35 @@ def owned_vehicle(vehicle_id: int, user: CurrentUser, session: DbSession) -> Veh
 OwnedVehicle = Annotated[Vehicle, Depends(owned_vehicle)]
 
 
-def _vehicle_out(vehicle: Vehicle, recall_count: int) -> VehicleOut:
+def _vehicle_out(vehicle: Vehicle, counts: matching.RecallCounts | None) -> VehicleOut:
     out = VehicleOut.model_validate(vehicle)
-    out.recall_count = recall_count
+    if counts is not None:
+        out.recall_count = counts.total
+        out.recalls_needing_attention = counts.needing_attention
     return out
 
 
 def _with_count(session: Session, vehicle: Vehicle) -> VehicleOut:
-    return _vehicle_out(vehicle, matching.recall_counts(session, [vehicle.id]).get(vehicle.id, 0))
+    return _vehicle_out(vehicle, matching.recall_counts(session, [vehicle.id]).get(vehicle.id))
+
+
+def _matched_recall_out(recall: Recall, match: VehicleRecallMatch) -> MatchedRecallOut:
+    return MatchedRecallOut(
+        **RecallOut.model_validate(recall).model_dump(exclude={"official_url"}),
+        matched_at=match.matched_at,
+        status=match.status,
+        status_set_at=match.status_set_at,
+        note=match.note,
+    )
 
 
 @router.get("/vehicles")
 def list_vehicles(user: CurrentUser, session: DbSession) -> list[VehicleOut]:
-    """Your vehicles, oldest first, each with the number of recalls that apply to it."""
+    """Your vehicles, oldest first, each with how many recalls apply to it and how many
+    of those still need attention."""
     vehicles = garage.list_vehicles(session, user)
     counts = matching.recall_counts(session, [v.id for v in vehicles])
-    return [_vehicle_out(v, counts.get(v.id, 0)) for v in vehicles]
+    return [_vehicle_out(v, counts.get(v.id)) for v in vehicles]
 
 
 @router.post(
@@ -113,16 +129,53 @@ def get_vehicle(vehicle: OwnedVehicle, session: DbSession) -> VehicleOut:
 
 
 @router.get("/vehicles/{vehicle_id}/recalls", responses=NOT_FOUND)
-def vehicle_recalls(vehicle: OwnedVehicle, session: DbSession) -> list[MatchedRecallOut]:
+def vehicle_recalls(
+    vehicle: OwnedVehicle,
+    session: DbSession,
+    status_filter: Annotated[
+        MatchStatus | None, Query(alias="status", description="Only recalls with this status.")
+    ] = None,
+) -> VehicleRecallsOut:
     """Recalls (NHTSA and Transport Canada) that apply to this vehicle, newest first.
 
     Public data says which vehicles a recall covers, not whether a particular car has
-    already been repaired: check with a dealer using the VIN.
+    already been repaired: ``notice`` explains this and links to official VIN checks.
+    Mark a recall fixed or not applicable with ``PATCH .../recalls/{recall_id}``.
     """
-    return [
-        MatchedRecallOut(**RecallOut.model_validate(recall).model_dump(), matched_at=matched_at)
-        for recall, matched_at in garage.matched_recalls(session, vehicle)
-    ]
+    return VehicleRecallsOut(
+        vehicle_id=vehicle.id,
+        recalls=[
+            _matched_recall_out(recall, match)
+            for recall, match in garage.matched_recalls(session, vehicle, status_filter)
+        ],
+    )
+
+
+@router.patch(
+    "/vehicles/{vehicle_id}/recalls/{recall_id}",
+    responses={404: {"description": "No such vehicle, or the recall doesn't apply to it"}},
+)
+def update_vehicle_recall(
+    recall_id: int, body: MatchStatusUpdate, vehicle: OwnedVehicle, session: DbSession
+) -> MatchedRecallOut:
+    """Record whether a recall still needs attention on this vehicle.
+
+    ``fixed``: the repair was done. ``not_applicable``: the recall doesn't cover this
+    car (e.g. the VIN check came back clear). Recalls marked either way no longer
+    count as needing attention and aren't emailed about.
+    """
+    result = garage.update_match(
+        session,
+        vehicle,
+        recall_id,
+        status=body.status,
+        note=body.note,
+        set_note="note" in body.model_fields_set,
+    )
+    if result is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This recall isn't listed for the vehicle.")
+    session.commit()
+    return _matched_recall_out(*result)
 
 
 @router.patch("/vehicles/{vehicle_id}", responses=NOT_FOUND)

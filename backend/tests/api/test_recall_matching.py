@@ -27,7 +27,7 @@ def add(api: TestClient, headers: Headers, make: str, model: str, year: int) -> 
 def recalls_of(api: TestClient, headers: Headers, vehicle_id: int) -> list[str]:
     response = api.get(f"/garage/vehicles/{vehicle_id}/recalls", headers=headers)
     assert response.status_code == 200, response.text
-    return [f"{r['source']}:{r['campaign_number']}" for r in response.json()]
+    return [f"{r['source']}:{r['campaign_number']}" for r in response.json()["recalls"]]
 
 
 def match_count(session: Session) -> int:
@@ -59,11 +59,17 @@ def test_matched_recall_includes_details_and_match_time(
     nhtsa_recalls.run(engine, NHTSA)
     rav4 = add(api, owner, "Toyota", "RAV4", 2021)
 
-    [recall] = api.get(f"/garage/vehicles/{rav4}/recalls", headers=owner).json()
+    body = api.get(f"/garage/vehicles/{rav4}/recalls", headers=owner).json()
+    [recall] = body["recalls"]
 
+    assert body["vehicle_id"] == rav4
     assert recall["component"] == "STEERING; SUSPENSION:FRONT"
     assert recall["remedy"] == "Dealers will repair."
     assert recall["matched_at"]
+    assert recall["status"] == "needs_attention"
+    assert recall["official_url"] == "https://www.nhtsa.gov/recalls?nhtsaId=23V123000"
+    assert "already been repaired" in body["notice"]["disclaimer"]
+    assert body["notice"]["vin_checks"][0]["url"] == "https://www.nhtsa.gov/recalls"
 
 
 def test_ingest_matches_new_recalls_to_saved_vehicles(
