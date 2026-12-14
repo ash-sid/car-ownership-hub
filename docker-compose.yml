@@ -49,6 +49,31 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # Runs background jobs. Starts once the API is healthy, i.e. after migrations ran.
+  worker:
+    build: ./backend
+    command: ["python", "-m", "carhub.worker", "run"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://carhub:${POSTGRES_PASSWORD}@postgres:5432/carhub
+      DATA_DIR: /app/data
+      SCHEDULED_INGEST: ${SCHEDULED_INGEST:-true}
+    volumes:
+      - ingest-data:/app/data
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:
