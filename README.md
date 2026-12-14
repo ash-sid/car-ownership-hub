@@ -235,20 +235,40 @@ Each new match from an ingest or an alias reload queues a `notify_recall` job in
 same transaction that creates the match, so a match never exists without its job. The
 job:
 
-1. locks the match row (`SELECT ... FOR UPDATE`), so copies of the job running at the
-   same time wait for each other;
-2. stops if `notified_at` is already set, or if the owner marked the recall fixed or
-   not applicable;
-3. sends the email and sets `notified_at` in the same transaction.
+1. locks the vehicle row (`SELECT ... FOR UPDATE`), so jobs for the same car wait for
+   each other;
+2. collects every match of that car that hasn't been emailed and still needs
+   attention;
+3. sends one email covering all of them and sets `notified_at` on each, in the same
+   transaction.
 
-Rerunning the job, queueing it twice or racing workers on it all end with one email per
-match, and the test suite checks each case. One gap remains: if the worker crashes after
-the SMTP server accepted the message but before the commit, the retry sends a second
-copy. A database transaction can't include the mail server's acceptance, so this can't
-be closed completely.
+An ingest that adds three recalls to one car therefore sends one email. The first job
+sends it and the other two find nothing left. Rerunning jobs, queueing them twice or
+racing workers on them still ends with each match in exactly one email, and the test
+suite checks each case. One gap remains: if the worker crashes after the SMTP server
+accepted the message but before the commit, the retry sends a second copy. A database
+transaction can't include the mail server's acceptance, so this can't be closed
+completely.
 
 Vehicles added to a garage are matched immediately and their recalls appear in the
 response, so only recalls that start to apply later are emailed.
+
+### One recall, two publishers
+
+Many recalls appear in both datasets under different numbers. The manufacturer's own
+campaign code doesn't always help either: Honda filed one steering recall as `HN49`
+with Transport Canada and as `C2N, P2O` with NHTSA. Two records for the same car are
+treated as one recall when they come from different sources and either share a
+manufacturer code (issued within a year of each other) or were issued within a week of
+each other for the same system. Each source's component names are mapped to about a
+dozen shared categories for that comparison.
+
+Measured on the full datasets, the rule finds every pair that a shared manufacturer
+code within 90 days identifies, and about 9 in 10 of its pairings are such a pair. Most
+of the others are cases where NHTSA split one Canadian recall into several campaigns.
+Both records are kept. The garage list shows each one's twin in `also_published_as`,
+and emails describe the recall once, linking both publishers' pages. A recall isn't
+emailed if its twin was already emailed or marked fixed or not applicable.
 
 ## Data sources
 

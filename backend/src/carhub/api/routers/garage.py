@@ -1,5 +1,6 @@
 """The logged-in user's vehicles and odometer readings."""
 
+from collections.abc import Sequence
 from datetime import date
 from typing import Annotated, Any
 
@@ -15,13 +16,14 @@ from carhub.schemas.garage import (
     MatchStatusUpdate,
     OdometerIn,
     OdometerOut,
+    RecallRefOut,
     VehicleCreate,
     VehicleOut,
     VehicleRecallsOut,
     VehicleUpdate,
 )
 from carhub.schemas.vehicles import RecallOut
-from carhub.services import garage, matching
+from carhub.services import garage, matching, recall_pairing
 from carhub.services.vin import (
     InvalidVinError,
     VinDecoder,
@@ -61,13 +63,21 @@ def _with_count(session: Session, vehicle: Vehicle) -> VehicleOut:
     return _vehicle_out(vehicle, matching.recall_counts(session, [vehicle.id]).get(vehicle.id))
 
 
-def _matched_recall_out(recall: Recall, match: VehicleRecallMatch) -> MatchedRecallOut:
+def _matched_recall_out(
+    recall: Recall, match: VehicleRecallMatch, all_recalls: Sequence[Recall]
+) -> MatchedRecallOut:
+    """``all_recalls``: every recall matched to the vehicle, to find this one's twin."""
     return MatchedRecallOut(
         **RecallOut.model_validate(recall).model_dump(exclude={"official_url"}),
         matched_at=match.matched_at,
         status=match.status,
         status_set_at=match.status_set_at,
         note=match.note,
+        also_published_as=[
+            RecallRefOut.model_validate(other)
+            for other in all_recalls
+            if recall_pairing.same_recall(recall, other)
+        ],
     )
 
 
@@ -142,11 +152,14 @@ def vehicle_recalls(
     already been repaired: ``notice`` explains this and links to official VIN checks.
     Mark a recall fixed or not applicable with ``PATCH .../recalls/{recall_id}``.
     """
+    matched = garage.matched_recalls(session, vehicle)
+    all_recalls = [recall for recall, _ in matched]
     return VehicleRecallsOut(
         vehicle_id=vehicle.id,
         recalls=[
-            _matched_recall_out(recall, match)
-            for recall, match in garage.matched_recalls(session, vehicle, status_filter)
+            _matched_recall_out(recall, match, all_recalls)
+            for recall, match in matched
+            if status_filter is None or match.status == status_filter
         ],
     )
 
@@ -175,7 +188,8 @@ def update_vehicle_recall(
     if result is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This recall isn't listed for the vehicle.")
     session.commit()
-    return _matched_recall_out(*result)
+    all_recalls = [recall for recall, _ in garage.matched_recalls(session, vehicle)]
+    return _matched_recall_out(*result, all_recalls)
 
 
 @router.patch("/vehicles/{vehicle_id}", responses=NOT_FOUND)
