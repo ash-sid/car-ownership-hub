@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,6 +25,17 @@ class Settings(BaseSettings):
     worker_poll_seconds: float = 2.0
     # Run the recall and complaint ingests on a schedule (daily / weekly).
     scheduled_ingest: bool = False
+
+    # Outgoing email. The defaults point at Mailpit (docker compose), which catches
+    # every message instead of delivering it; see http://localhost:8025.
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    # "starttls" upgrades a plain connection; "ssl" connects with TLS (port 465).
+    smtp_security: Literal["none", "starttls", "ssl"] = "none"
+    smtp_timeout_seconds: float = 30.0
+    mail_from: str = "Car Ownership Hub <alerts@carhub.localhost>"
 
     # Signing key for access tokens. Required to run the API; at least 32 characters.
     auth_secret: SecretStr | None = None

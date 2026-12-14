@@ -3,6 +3,8 @@
 from datetime import timedelta
 
 from carhub.pipeline.registry import PIPELINES
+from carhub.services import notifications
+from carhub.services.email import EmailSender
 from carhub.worker.runner import Handler, JobContext, PermanentJobError
 
 
@@ -21,8 +23,22 @@ def run_ingest(ctx: JobContext) -> None:
     PIPELINES[name](ctx.engine, None)
 
 
-def default_handlers() -> dict[str, Handler]:
-    return {
+def notify_recall(ctx: JobContext, sender: EmailSender) -> None:
+    """Email an owner about a matched recall. Payload: ``{"match_id": <id>}``."""
+    match_id = ctx.job.payload.get("match_id")
+    if not isinstance(match_id, int):
+        raise InvalidJobError(f"Bad match_id {match_id!r}")
+    notifications.send_recall_alert(ctx.engine, match_id, sender)
+
+
+def default_handlers(sender: EmailSender | None = None) -> dict[str, Handler]:
+    """Handlers for every job type. Without a ``sender``, email jobs aren't run."""
+    handlers = {
         # The complaints file is several hundred MB; allow plenty of time.
         "ingest": Handler(run_ingest, lease=timedelta(hours=2)),
     }
+    if sender is not None:
+        handlers[notifications.NOTIFY_RECALL] = Handler(
+            lambda ctx: notify_recall(ctx, sender), lease=timedelta(minutes=2)
+        )
+    return handlers

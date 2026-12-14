@@ -22,7 +22,7 @@ from carhub.pipeline.files import open_flat_file
 from carhub.pipeline.parsing import SkipCounter, blank_to_none, parse_date, parse_int
 from carhub.pipeline.recalls import RecallRow, load_recalls
 from carhub.pipeline.runs import RunStats, track_run
-from carhub.services import matching
+from carhub.services import matching, notifications
 
 __all__ = ["IngestError", "RecallRow", "parse", "run"]
 
@@ -113,8 +113,9 @@ def run(engine: Engine, file: Path | None = None) -> RunStats:
         with ExitStack() as stack, engine.begin() as conn:
             handles = [open_flat_file(stack, path) for path in paths]
             load_recalls(conn, SOURCE, _parse_all(handles, skipped), stats)
-            # Same transaction: a recall is never visible without its matches.
-            matching.match(conn)
+            # Same transaction: a recall is never visible without its matches, and a
+            # match never exists without its alert job.
+            notifications.enqueue_recall_alerts(conn, matching.match(conn))
         stats.rows_skipped = skipped.total
         stats.rows_read += skipped.total
         if skipped.reasons:

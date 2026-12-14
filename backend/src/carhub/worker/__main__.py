@@ -18,6 +18,7 @@ from types import FrameType
 from carhub.config import get_settings
 from carhub.db import get_engine
 from carhub.pipeline.registry import PIPELINES
+from carhub.services.email import SmtpEmailSender
 from carhub.worker import queue
 from carhub.worker.handlers import default_handlers
 from carhub.worker.runner import Worker
@@ -32,7 +33,7 @@ def _run() -> int:
     settings = get_settings()
     worker = Worker(
         get_engine(),
-        default_handlers(),
+        default_handlers(SmtpEmailSender(settings)),
         schedule=INGEST_SCHEDULE if settings.scheduled_ingest else (),
         poll_interval=settings.worker_poll_seconds,
     )
@@ -62,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("run", help="Run jobs until stopped.")
     enqueue = commands.add_parser("enqueue", help="Queue a job.")
-    enqueue.add_argument("type", choices=sorted(default_handlers()))
+    enqueue.add_argument("type", choices=sorted(default_handlers(SmtpEmailSender())))
     enqueue.add_argument("--payload", type=json.loads, default={}, help="JSON object.")
     ingest = commands.add_parser("ingest", help="Queue an ingest pipeline to run now.")
     ingest.add_argument("pipeline", choices=sorted(PIPELINES))

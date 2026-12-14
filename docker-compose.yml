@@ -69,11 +69,16 @@ services:
       DATABASE_URL: postgresql+psycopg://carhub:${POSTGRES_PASSWORD}@postgres:5432/carhub
       DATA_DIR: /app/data
       SCHEDULED_INGEST: ${SCHEDULED_INGEST:-true}
+      # Alerts go to Mailpit; open http://localhost:8025 to read them.
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
     volumes:
       - ingest-data:/app/data
     depends_on:
       api:
         condition: service_healthy
+      mailpit:
+        condition: service_started
 
 volumes:
   pgdata:
