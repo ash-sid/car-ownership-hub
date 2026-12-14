@@ -1,6 +1,6 @@
 """Public vehicle lookups: recalls and complaint history for a make, model and year."""
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.orm import Session
@@ -13,9 +13,11 @@ from carhub.schemas.vehicles import (
     RecallOut,
     VehicleLookupOut,
     VehicleQuery,
+    VinRecallsOut,
 )
 from carhub.services import vehicles
 from carhub.services.vin import (
+    DecodedVin,
     InvalidVinError,
     VinDecoder,
     VinDecodeUnavailableError,
@@ -57,33 +59,28 @@ def lookup(
     )
 
 
-@router.get(
-    "/vin/{vin}",
-    responses={
-        404: {"description": "vPIC couldn't identify the vehicle"},
-        422: {"description": "Not a valid VIN"},
-        503: {"description": "vPIC is unavailable"},
-    },
-)
-def decode_vin(
-    vin: Annotated[str, Path(min_length=1, max_length=32, examples=["1HGCM82633A004352"])],
-    session: Annotated[Session, Depends(get_session)],
-    decoder: Annotated[VinDecoder, Depends(get_vin_decoder)],
-) -> DecodedVinOut:
-    """Decode a VIN with NHTSA's vPIC service.
+DbSession = Annotated[Session, Depends(get_session)]
+Decoder = Annotated[VinDecoder, Depends(get_vin_decoder)]
+VinPath = Annotated[str, Path(min_length=1, max_length=32, examples=["1HGCM82633A004352"])]
+VIN_RESPONSES: dict[int | str, dict[str, Any]] = {
+    404: {"description": "vPIC couldn't identify the vehicle"},
+    422: {"description": "Not a valid VIN"},
+    503: {"description": "vPIC is unavailable"},
+}
 
-    Returns the make, model and model year, plus the canonical keys this API uses for
-    lookups. ``check_digit_valid`` is false for a mistyped North American VIN; vPIC's
-    own notes are passed through in ``warnings``.
-    """
+
+def _decode(decoder: VinDecoder, vin: str) -> DecodedVin:
     try:
-        decoded = decoder.decode(vin)
+        return decoder.decode(vin)
     except InvalidVinError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     except VinNotDecodedError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     except VinDecodeUnavailableError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+
+
+def _decoded_out(session: Session, decoded: DecodedVin) -> DecodedVinOut:
     key = vehicles.resolve_vehicle_key(session, decoded.make, decoded.model)
     return DecodedVinOut(
         vin=decoded.vin,
@@ -99,3 +96,29 @@ def decode_vin(
         make_key=key.make_key,
         model_key=key.model_key,
     )
+
+
+@router.get("/vin/{vin}", responses=VIN_RESPONSES)
+def decode_vin(vin: VinPath, session: DbSession, decoder: Decoder) -> DecodedVinOut:
+    """Decode a VIN with NHTSA's vPIC service.
+
+    Returns the make, model and model year, plus the canonical keys this API uses for
+    lookups. ``check_digit_valid`` is false for a mistyped North American VIN; vPIC's
+    own notes are passed through in ``warnings``.
+    """
+    return _decoded_out(session, _decode(decoder, vin))
+
+
+@router.get("/vin/{vin}/recalls", responses=VIN_RESPONSES)
+def vin_recalls(vin: VinPath, session: DbSession, decoder: Decoder) -> VinRecallsOut:
+    """Recalls that may apply to the vehicle with this VIN. No account needed.
+
+    The VIN is decoded with vPIC, then recalls are looked up by make, model and model
+    year, as for ``/vehicles/lookup``. Public data can't tell whether this car was
+    already repaired, or whether it was in the part of a model year a recall covers:
+    ``notice`` says how to check the VIN with official sources.
+    """
+    vehicle = _decoded_out(session, _decode(decoder, vin))
+    key = vehicles.VehicleKey(make_key=vehicle.make_key, model_key=vehicle.model_key)
+    recalls = vehicles.recalls_for(session, key, vehicle.model_year)
+    return VinRecallsOut(vehicle=vehicle, recalls=[RecallOut.model_validate(r) for r in recalls])
