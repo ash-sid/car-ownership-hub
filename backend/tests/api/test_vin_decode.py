@@ -1,12 +1,15 @@
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
+from pathlib import Path
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine
 
 from carhub.api.deps import get_vin_decoder
 from carhub.api.main import create_app
+from carhub.pipeline import tc_recalls
 from carhub.services.vin import VinDecoder
 from tests.services.test_vin import VALID_VIN, vpic_result
 
@@ -66,3 +69,55 @@ def test_decode_vin_error_statuses(
 ) -> None:
     client = client_with_vpic(vpic_response)
     assert client.get(f"/vehicles/vin/{VALID_VIN}").status_code == expected_status
+
+
+FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
+
+
+def test_vin_recalls_lists_recalls_for_the_decoded_vehicle(
+    client_with_vpic: ClientFactory, engine: Engine
+) -> None:
+    tc_recalls.run(engine, FIXTURES / "tc_recalls_sample.csv")
+    client = client_with_vpic(
+        httpx.Response(200, json=vpic_result(Make="HONDA", Model="Civic", ModelYear="2021"))
+    )
+
+    response = client.get(f"/vehicles/vin/{VALID_VIN}/recalls")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["vehicle"]["vin"], body["vehicle"]["model_year"]) == (VALID_VIN, 2021)
+    assert [(r["source"], r["campaign_number"]) for r in body["recalls"]] == [("TC", "2023123")]
+    assert body["recalls"][0]["official_url"].endswith("rn=2023123")
+    assert "already been repaired" in body["notice"]["disclaimer"]
+    assert [c["url"] for c in body["notice"]["vin_checks"]] == [
+        "https://www.nhtsa.gov/recalls",
+        None,
+    ]
+
+
+def test_vin_recalls_with_no_recalls(client_with_vpic: ClientFactory) -> None:
+    client = client_with_vpic(httpx.Response(200, json=vpic_result()))
+
+    body = client.get(f"/vehicles/vin/{VALID_VIN}/recalls").json()
+
+    assert body["recalls"] == []
+    assert body["vehicle"]["model"] == "Accord"
+
+
+@pytest.mark.parametrize(
+    ("path", "vpic_response", "expected_status"),
+    [
+        ("NOT-A-VIN", httpx.Response(200, json=vpic_result()), 422),
+        (VALID_VIN, httpx.Response(200, json=vpic_result(Make="", Model="")), 404),
+        (VALID_VIN, httpx.Response(502), 503),
+    ],
+)
+def test_vin_recalls_errors(
+    client_with_vpic: ClientFactory,
+    path: str,
+    vpic_response: httpx.Response,
+    expected_status: int,
+) -> None:
+    client = client_with_vpic(vpic_response)
+    assert client.get(f"/vehicles/vin/{path}/recalls").status_code == expected_status

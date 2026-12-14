@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from carhub.services import recall_notice
 
@@ -98,3 +98,9 @@ class DecodedVinOut(BaseModel):
     warnings: list[str]
     make_key: str
     model_key: str
+
+
+class VinRecallsOut(BaseModel):
+    vehicle: DecodedVinOut
+    recalls: list[RecallOut]
+    notice: RecallNoticeOut = Field(default_factory=RecallNoticeOut)
