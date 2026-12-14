@@ -6,16 +6,19 @@ affects them. Built on public data from NHTSA (United States) and Transport Cana
 It's for people who buy used cars or own a car second-hand. Manufacturers send recall
 notices to the original registered owner, so later owners often never hear about them.
 
-Status: the back end (data pipelines, accounts, garage and recall matching) works;
-email alerts, maintenance reminders and a web front end are next.
+Status: the back end works. It covers the data pipelines, accounts, the garage, recall
+matching, background jobs and recall emails. Maintenance reminders, complaint-spike
+warnings and a web front end are next.
 
 ## Stack
 
 - **API:** Python 3.12, FastAPI, Pydantic
 - **Auth:** argon2id password hashing (pwdlib), JWT bearer tokens (PyJWT)
 - **Database:** PostgreSQL 16, SQLAlchemy 2, Alembic migrations
-- **Local services:** Docker Compose (Postgres, Redis, Mailpit, API)
-- **CI:** GitHub Actions: ruff, mypy (strict), and pytest against a real Postgres
+- **Background jobs:** a job queue in a Postgres table, worked with `SELECT ... FOR UPDATE SKIP LOCKED`
+- **Email:** SMTP; Mailpit catches everything locally
+- **Local services:** Docker Compose (Postgres, Redis, Mailpit, API, worker)
+- **CI:** GitHub Actions: ruff, mypy (strict), and pytest against real Postgres and Mailpit services
 
 ## Running locally
 
@@ -28,15 +31,22 @@ docker compose up -d --build
 ```
 
 - API: http://localhost:8000 (interactive docs at http://localhost:8000/docs)
-- Mailpit (captured email): http://localhost:8025
+- Mailpit (captured email, including recall alerts): http://localhost:8025
 
 ### Loading data
 
+The worker loads the data itself. On first start it queues the Transport Canada and
+NHTSA recall ingests and the NHTSA complaints ingest, then reruns the recall ingests
+daily and the complaints ingest weekly. Set `SCHEDULED_INGEST=false` in `.env` to turn
+that off.
+
 Each pipeline downloads the latest public file, loads it, and records the run in the
-`ingestion_runs` table. Reruns are safe: unchanged rows are left alone.
+`ingestion_runs` table. Reruns are safe because unchanged rows are left alone. To queue
+a run now, or to run one directly:
 
 ```powershell
-docker compose exec api python -m carhub.pipeline model-aliases
+docker compose exec worker python -m carhub.worker ingest tc-recalls   # queued for the worker
+docker compose exec api python -m carhub.pipeline model-aliases         # runs here and now
 docker compose exec api python -m carhub.pipeline tc-recalls
 docker compose exec api python -m carhub.pipeline nhtsa-recalls
 docker compose exec api python -m carhub.pipeline nhtsa-complaints
@@ -99,8 +109,21 @@ Invoke-RestMethod -Method Post http://localhost:8000/garage/vehicles/1/odometer 
 Readings can't go backwards: a reading lower than an earlier one, or higher than a later
 one, is rejected. Other users' vehicles return 404, so IDs don't reveal what exists.
 
-`GET /garage/vehicles/{id}/recalls` lists the recalls that apply to a vehicle, and every
-vehicle in the garage carries a `recall_count`.
+`GET /garage/vehicles/{id}/recalls` lists the recalls that apply to a vehicle. Each
+vehicle in the garage has a `recall_count` and a `recalls_needing_attention` count.
+
+Public data can't say whether a particular car was repaired, so the owner records it.
+Every matched recall starts as `needs_attention`. Mark it `fixed` or `not_applicable`,
+with an optional note:
+
+```powershell
+Invoke-RestMethod -Method Patch http://localhost:8000/garage/vehicles/1/recalls/42 -Headers $h `
+  -ContentType "application/json" -Body '{"status": "fixed", "note": "Done at the dealer"}'
+```
+
+The recall list can be filtered with `?status=needs_attention`. It also returns a
+`notice` explaining what the data can't show, with links to official VIN checks. Each
+recall has an `official_url` pointing at its NHTSA or Transport Canada page.
 
 ### Looking up a vehicle
 
@@ -124,6 +147,17 @@ The VIN is checked locally first (17 characters, no I/O/Q), then decoded by NHTS
 [vPIC](https://vpic.nhtsa.dot.gov/api/) service. The response includes the canonical
 make/model keys used by the lookup, and `check_digit_valid`, which catches most typos
 in North American VINs. If vPIC is down the API returns 503.
+
+### Checking a VIN for recalls
+
+```powershell
+curl "http://localhost:8000/vehicles/vin/1HGCM82633A004352/recalls"
+```
+
+No account is needed. The VIN is decoded, then recalls are looked up by make, model
+and year as in `/vehicles/lookup`. The list means "may apply": the response's `notice`
+says so and links to NHTSA's VIN lookup. NHTSA has no public API for a single VIN's
+open recalls. Its VIN check exists only as a web page.
 
 ## How it works
 
@@ -168,8 +202,53 @@ of times and only ever adds missing rows. It runs:
   recall is never visible without its matches,
 - after the alias list is reloaded, since re-keyed rows can line up with new vehicles.
 
-Public data says which vehicles a recall covers, not whether a particular car has been
-repaired, so owners should confirm with a dealer using their VIN.
+Public data lists the vehicles a recall covers by make, model and year. It can't show
+whether a particular car has been repaired, which is why owners set each match's status
+themselves.
+
+### Background jobs
+
+Jobs live in a `jobs` table. A worker claims the next due job with
+`SELECT ... FOR UPDATE SKIP LOCKED`, so concurrent workers never pick the same row. The
+claim commits straight away and gives the job a lease (`locked_until`). That way a
+long job, such as the complaints load, never holds a transaction open, and if a worker
+dies its job is handed out again when the lease runs out.
+
+A failed attempt goes back in the queue with exponential backoff (30 s, doubling, capped
+at an hour, with some random jitter). Once a job has used its attempts it is marked
+`failed` with the last error. A job that can't succeed, such as one with a malformed
+payload, fails at once without retrying. A partial unique index on `dedupe_key` allows
+at most one queued or running copy of the same work. The schedule relies on it: each
+recurring ingest has one key, so only one run is ever pending, however many workers
+check the schedule.
+
+Because a job can run again after a crash, every handler is idempotent. Ingests upsert
+full dumps, and recall emails check before sending (below).
+
+```powershell
+docker compose exec worker python -m carhub.worker enqueue ingest --payload '{"pipeline": "nhtsa-recalls"}'
+```
+
+### Recall emails
+
+Each new match from an ingest or an alias reload queues a `notify_recall` job in the
+same transaction that creates the match, so a match never exists without its job. The
+job:
+
+1. locks the match row (`SELECT ... FOR UPDATE`), so copies of the job running at the
+   same time wait for each other;
+2. stops if `notified_at` is already set, or if the owner marked the recall fixed or
+   not applicable;
+3. sends the email and sets `notified_at` in the same transaction.
+
+Rerunning the job, queueing it twice or racing workers on it all end with one email per
+match, and the test suite checks each case. One gap remains: if the worker crashes after
+the SMTP server accepted the message but before the commit, the retry sends a second
+copy. A database transaction can't include the mail server's acceptance, so this can't
+be closed completely.
+
+Vehicles added to a garage are matched immediately and their recalls appear in the
+response, so only recalls that start to apply later are emailed.
 
 ## Data sources
 
@@ -204,6 +283,7 @@ backend/
     services/     queries and business logic
     models/       SQLAlchemy models
     pipeline/     ingest pipelines (python -m carhub.pipeline)
+    worker/       job queue, scheduler and worker (python -m carhub.worker)
   alembic/        database migrations
   tests/
 docker/           container init scripts
