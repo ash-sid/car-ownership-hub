@@ -1,6 +1,6 @@
 """A user's garage: their vehicles and odometer readings."""
 
-from datetime import date, datetime
+from datetime import date
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -109,15 +109,56 @@ def add_odometer_reading(
     return reading
 
 
-def matched_recalls(session: Session, vehicle: Vehicle) -> list[tuple[Recall, datetime]]:
-    """Recalls matched to this vehicle with when they were matched, newest recall first."""
-    rows = session.execute(
-        select(Recall, VehicleRecallMatch.matched_at)
+def matched_recalls(
+    session: Session, vehicle: Vehicle, status: str | None = None
+) -> list[tuple[Recall, VehicleRecallMatch]]:
+    """Recalls matched to this vehicle, with their match, newest recall first.
+
+    ``status`` limits the list to matches with that status.
+    """
+    query = (
+        select(Recall, VehicleRecallMatch)
         .join(VehicleRecallMatch, VehicleRecallMatch.recall_id == Recall.id)
         .where(VehicleRecallMatch.vehicle_id == vehicle.id)
         .order_by(Recall.recall_date.desc().nulls_last(), Recall.source, Recall.id)
     )
-    return [(recall, matched_at) for recall, matched_at in rows.all()]
+    if status is not None:
+        query = query.where(VehicleRecallMatch.status == status)
+    return [(recall, match) for recall, match in session.execute(query).all()]
+
+
+def update_match(
+    session: Session,
+    vehicle: Vehicle,
+    recall_id: int,
+    *,
+    status: str | None = None,
+    note: str | None = None,
+    set_note: bool = False,
+) -> tuple[Recall, VehicleRecallMatch] | None:
+    """Set the owner's status (unless None) and note (if ``set_note``) on one matched
+    recall.
+
+    ``status_set_at`` changes only when the status does. A blank note is stored as
+    null. Returns None if the recall isn't matched to this vehicle.
+    """
+    row = session.execute(
+        select(Recall, VehicleRecallMatch)
+        .join(VehicleRecallMatch, VehicleRecallMatch.recall_id == Recall.id)
+        .where(VehicleRecallMatch.vehicle_id == vehicle.id, Recall.id == recall_id)
+        .with_for_update(of=VehicleRecallMatch)
+    ).one_or_none()
+    if row is None:
+        return None
+    recall, match = row
+    if status is not None and status != match.status:
+        match.status = status
+        match.status_set_at = func.now()
+    if set_note:
+        match.note = (note or "").strip() or None
+    session.flush()
+    session.refresh(match)
+    return recall, match
 
 
 def list_odometer_readings(session: Session, vehicle: Vehicle) -> list[OdometerReading]:

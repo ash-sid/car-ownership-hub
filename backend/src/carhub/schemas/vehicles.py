@@ -3,7 +3,9 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, computed_field
+
+from carhub.services import recall_notice
 
 
 class RecallOut(BaseModel):
@@ -23,6 +25,29 @@ class RecallOut(BaseModel):
     manufacturer_campaign_number: str | None
     units_affected: int | None
     recall_date: date | None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def official_url(self) -> str:
+        """This recall on the publisher's site (NHTSA or Transport Canada)."""
+        return recall_notice.official_recall_url(self.source, self.campaign_number)
+
+
+class VinCheckOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    label: str
+    url: str | None
+    how: str
+
+
+class RecallNoticeOut(BaseModel):
+    """Why a listed recall may not apply to one specific car, and how to check."""
+
+    disclaimer: str = recall_notice.DISCLAIMER
+    vin_checks: list[VinCheckOut] = [
+        VinCheckOut.model_validate(check) for check in recall_notice.VIN_CHECKS
+    ]
 
 
 class ComponentCountOut(BaseModel):

@@ -8,6 +8,7 @@ needed: existing matches are untouched and only new ones are created.
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from sqlalchemy import Connection, and_, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -17,7 +18,7 @@ from carhub.models import Recall, Vehicle, VehicleRecallMatch
 
 log = logging.getLogger(__name__)
 
-__all__ = ["match", "recall_counts"]
+__all__ = ["RecallCounts", "match", "recall_counts"]
 
 
 def match(
@@ -56,13 +57,23 @@ def match(
     return created
 
 
-def recall_counts(session: Session, vehicle_ids: Sequence[int]) -> dict[int, int]:
-    """Number of matched recalls per vehicle (vehicles without any are omitted)."""
+@dataclass(frozen=True, slots=True)
+class RecallCounts:
+    total: int = 0
+    needing_attention: int = 0
+
+
+def recall_counts(session: Session, vehicle_ids: Sequence[int]) -> dict[int, RecallCounts]:
+    """Matched recalls per vehicle (vehicles without any are omitted)."""
     if not vehicle_ids:
         return {}
     rows = session.execute(
-        select(VehicleRecallMatch.vehicle_id, func.count())
+        select(
+            VehicleRecallMatch.vehicle_id,
+            func.count(),
+            func.count().filter(VehicleRecallMatch.status == "needs_attention"),
+        )
         .where(VehicleRecallMatch.vehicle_id.in_(vehicle_ids))
         .group_by(VehicleRecallMatch.vehicle_id)
     )
-    return dict(rows.all())
+    return {vehicle_id: RecallCounts(total, open_) for vehicle_id, total, open_ in rows.all()}
