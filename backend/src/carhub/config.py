@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     vpic_base_url: str = "https://vpic.nhtsa.dot.gov/api"
     vpic_timeout_seconds: float = 10.0
 
+    # Background worker.
+    worker_poll_seconds: float = 2.0
+    # Run the recall and complaint ingests on a schedule (daily / weekly).
+    scheduled_ingest: bool = False
+
     # Signing key for access tokens. Required to run the API; at least 32 characters.
     auth_secret: SecretStr | None = None
     access_token_minutes: int = 60
