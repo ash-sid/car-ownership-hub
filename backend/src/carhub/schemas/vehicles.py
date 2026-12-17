@@ -1,11 +1,12 @@
 """Response models for vehicle lookups."""
 
 from datetime import date
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 from carhub.services import recall_notice
+from carhub.services.spikes import LIMITED_HISTORY_NOTE
 
 
 class RecallOut(BaseModel):
@@ -69,6 +70,27 @@ class ComplaintSummaryOut(BaseModel):
     top_components: list[ComponentCountOut]
 
 
+class ComplaintSpikeOut(BaseModel):
+    """A month when complaints about one system rose well above the 12 months before."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    system: str
+    period: date = Field(description="First day of the month.")
+    count: int = Field(description="Complaints received that month.")
+    baseline_mean: float = Field(description="Average a month over the 12 months before.")
+    limited_history: bool
+    note: str | None = Field(
+        default=None, description="Caveat to show with it, e.g. for a new model year."
+    )
+
+    @model_validator(mode="after")
+    def _limited_history_note(self) -> Self:
+        if self.limited_history and self.note is None:
+            self.note = LIMITED_HISTORY_NOTE
+        return self
+
+
 class VehicleQuery(BaseModel):
     make: str
     model: str
@@ -81,6 +103,10 @@ class VehicleLookupOut(BaseModel):
     vehicle: VehicleQuery
     recalls: list[RecallOut]
     complaints: ComplaintSummaryOut
+    complaint_spikes: list[ComplaintSpikeOut] = Field(
+        description="Complaint spikes in the last 12 finished months, newest first. "
+        "A spike is a rise in reports, not a confirmed defect."
+    )
 
 
 class DecodedVinOut(BaseModel):

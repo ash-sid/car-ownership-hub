@@ -144,6 +144,25 @@ def detect_spikes(conn: Connection, period: date) -> list[int]:
     )
 
 
+def recent_spikes(
+    session: Session, make_key: str, model_key: str, model_year: int, today: date
+) -> list[ComplaintSpike]:
+    """Spikes of the last 12 finished months for one model year, newest first."""
+    since = add_months(last_finished_month(today), 1 - BASELINE_MONTHS)
+    return list(
+        session.scalars(
+            select(ComplaintSpike)
+            .where(
+                ComplaintSpike.make_key == make_key,
+                ComplaintSpike.model_key == model_key,
+                ComplaintSpike.model_year == model_year,
+                ComplaintSpike.period >= since,
+            )
+            .order_by(ComplaintSpike.period.desc(), ComplaintSpike.count.desc())
+        )
+    )
+
+
 def create_spike_alerts(conn: Connection, spike_ids: Sequence[int]) -> list[int]:
     """Record an alert for every saved vehicle each new spike applies to, and queue
     its email, in the caller's transaction.
