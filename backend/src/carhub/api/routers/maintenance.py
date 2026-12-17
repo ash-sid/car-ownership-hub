@@ -163,12 +163,16 @@ def add_interval(
 @router.patch("/vehicles/{vehicle_id}/intervals/{interval_id}", responses=INTERVAL_NOT_FOUND)
 def update_interval(
     body: IntervalUpdate,
+    vehicle: OwnedVehicle,
     interval: Annotated[ServiceInterval, Depends(_owned_interval)],
     session: DbSession,
+    today: Today,
 ) -> IntervalOut:
     """Change an interval's limits. Fields left out are unchanged; null removes a limit."""
     try:
-        maintenance.update_interval_limits(interval, body.model_dump(exclude_unset=True))
+        maintenance.update_interval_limits(
+            session, vehicle, interval, body.model_dump(exclude_unset=True), today
+        )
     except maintenance.NoLimitError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     session.commit()

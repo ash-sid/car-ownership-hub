@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
-from carhub.api.deps import CurrentUser, get_vin_decoder
+from carhub.api.deps import CurrentUser, Today, get_vin_decoder
 from carhub.db import get_session
 from carhub.models import Recall, Vehicle, VehicleRecallMatch
 from carhub.schemas.garage import (
@@ -22,8 +22,8 @@ from carhub.schemas.garage import (
     VehicleRecallsOut,
     VehicleUpdate,
 )
-from carhub.schemas.vehicles import RecallOut
-from carhub.services import garage, matching, recall_pairing
+from carhub.schemas.vehicles import ComplaintSpikeOut, RecallOut
+from carhub.services import garage, matching, recall_pairing, spikes
 from carhub.services.vin import (
     InvalidVinError,
     VinDecoder,
@@ -191,6 +191,19 @@ def update_vehicle_recall(
     session.commit()
     all_recalls = [recall for recall, _ in garage.matched_recalls(session, vehicle)]
     return _matched_recall_out(*result, all_recalls)
+
+
+@router.get("/vehicles/{vehicle_id}/complaint-spikes", responses=NOT_FOUND)
+def vehicle_complaint_spikes(
+    vehicle: OwnedVehicle, session: DbSession, today: Today
+) -> list[ComplaintSpikeOut]:
+    """Months in the last year when complaints about one system of this model year rose
+    well above the year before, newest first. An early warning, not a confirmed defect;
+    US complaint data only."""
+    recent = spikes.recent_spikes(
+        session, vehicle.make_key, vehicle.model_key, vehicle.model_year, today
+    )
+    return [ComplaintSpikeOut.model_validate(s) for s in recent]
 
 
 @router.patch("/vehicles/{vehicle_id}", responses=NOT_FOUND)

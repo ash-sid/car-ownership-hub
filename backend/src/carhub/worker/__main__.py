@@ -5,6 +5,7 @@ Usage::
     python -m carhub.worker run                  # work until stopped (Ctrl+C / SIGTERM)
     python -m carhub.worker enqueue TYPE [--payload JSON]
     python -m carhub.worker ingest PIPELINE      # queue an ingest to run now
+    python -m carhub.worker backfill-spikes [--months N]  # past spikes, no emails
 """
 
 import argparse
@@ -13,11 +14,13 @@ import logging
 import signal
 import sys
 import threading
+from datetime import date
 from types import FrameType
 
 from carhub.config import get_settings
 from carhub.db import get_engine
 from carhub.pipeline.registry import PIPELINES
+from carhub.services import spikes
 from carhub.services.email import SmtpEmailSender
 from carhub.worker import queue
 from carhub.worker.handlers import default_handlers
@@ -67,6 +70,11 @@ def main(argv: list[str] | None = None) -> int:
     enqueue.add_argument("--payload", type=json.loads, default={}, help="JSON object.")
     ingest = commands.add_parser("ingest", help="Queue an ingest pipeline to run now.")
     ingest.add_argument("pipeline", choices=sorted(PIPELINES))
+    backfill = commands.add_parser(
+        "backfill-spikes",
+        help="Store complaint spikes of earlier months, without emailing anyone.",
+    )
+    backfill.add_argument("--months", type=int, default=12, help="Months to go back (default 12).")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format=_LOG_FORMAT)
@@ -76,6 +84,10 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(args.payload, dict):
             parser.error("--payload must be a JSON object")
         return _enqueue(args.type, args.payload)
+    if args.command == "backfill-spikes":
+        stored = spikes.backfill_spikes(get_engine(), date.today(), args.months)
+        print(f"stored {stored} spikes")
+        return 0
     return _enqueue("ingest", {"pipeline": args.pipeline})
 
 

@@ -5,8 +5,9 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 
 from carhub.pipeline.registry import PIPELINES
-from carhub.services import notifications, reminders
+from carhub.services import notifications, reminders, spikes
 from carhub.services.email import EmailSender
+from carhub.worker.queue import enqueue
 from carhub.worker.runner import Handler, JobContext, PermanentJobError
 
 
@@ -23,6 +24,24 @@ def run_ingest(ctx: JobContext) -> None:
     if name not in PIPELINES:
         raise InvalidJobError(f"Unknown pipeline {name!r}")
     PIPELINES[name](ctx.engine, None)
+    if name == "nhtsa-complaints":
+        # New complaints may complete last month's counts: check for spikes now
+        # rather than waiting for the weekly run.
+        with ctx.engine.begin() as conn:
+            enqueue(conn, spikes.DETECT_COMPLAINT_SPIKES, dedupe_key=spikes.DETECT_COMPLAINT_SPIKES)
+
+
+def detect_complaint_spikes(ctx: JobContext) -> None:
+    """Store last month's complaint spikes and alert affected owners."""
+    spikes.run_spike_check(ctx.engine, date.today())
+
+
+def notify_complaint_spike(ctx: JobContext, sender: EmailSender) -> None:
+    """Email an owner about complaint spikes. Payload: ``{"alert_id": <id>}``."""
+    alert_id = ctx.job.payload.get("alert_id")
+    if not isinstance(alert_id, int):
+        raise InvalidJobError(f"Bad alert_id {alert_id!r}")
+    spikes.send_spike_alert(ctx.engine, alert_id, sender)
 
 
 def notify_recall(ctx: JobContext, sender: EmailSender) -> None:
@@ -63,6 +82,9 @@ def default_handlers(sender: EmailSender | None = None) -> dict[str, Handler]:
         reminders.CHECK_SERVICE_REMINDERS: Handler(
             check_service_reminders, lease=timedelta(minutes=10)
         ),
+        spikes.DETECT_COMPLAINT_SPIKES: Handler(
+            detect_complaint_spikes, lease=timedelta(minutes=10)
+        ),
     }
     if sender is not None:
         handlers[notifications.NOTIFY_RECALL] = Handler(
@@ -70,5 +92,8 @@ def default_handlers(sender: EmailSender | None = None) -> dict[str, Handler]:
         )
         handlers[reminders.NOTIFY_SERVICE_REMINDER] = Handler(
             lambda ctx: notify_service_reminder(ctx, sender), lease=timedelta(minutes=2)
+        )
+        handlers[spikes.NOTIFY_COMPLAINT_SPIKE] = Handler(
+            lambda ctx: notify_complaint_spike(ctx, sender), lease=timedelta(minutes=2)
         )
     return handlers

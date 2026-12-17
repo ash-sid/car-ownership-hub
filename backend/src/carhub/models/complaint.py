@@ -28,7 +28,13 @@ class Complaint(Base):
     """
 
     __tablename__ = "complaints"
-    __table_args__ = (Index("ix_complaints_vehicle_lookup", "make_key", "model_key", "model_year"),)
+    # received_date is last so the spike check can find a model year's first
+    # complaint from the index alone; lookups use the leading columns.
+    __table_args__ = (
+        Index(
+            "ix_complaints_vehicle_lookup", "make_key", "model_key", "model_year", "received_date"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     cmplid: Mapped[str] = mapped_column(Text, unique=True)

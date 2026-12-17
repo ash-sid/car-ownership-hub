@@ -5,8 +5,15 @@ from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from carhub.models import Job, MaintenanceLog, ServiceInterval, ServiceReminder, Vehicle
-from carhub.services import reminders
+from carhub.models import (
+    Job,
+    MaintenanceLog,
+    OdometerReading,
+    ServiceInterval,
+    ServiceReminder,
+    Vehicle,
+)
+from carhub.services import maintenance, reminders
 from tests.factories import make_vehicle
 
 T = date(2026, 12, 16)
@@ -101,3 +108,46 @@ def test_covers_every_owner(session: Session) -> None:
         _log(session, car, date(2026, 6, 1))
         _interval(session, car, 6)
     assert len(_queue(session)) == 2
+
+
+def test_loosened_interval_reminds_again_at_its_new_due_date(session: Session) -> None:
+    car = make_vehicle(session)
+    _log(session, car, date(2026, 6, 20))
+    interval_id = _interval(session, car, 6)  # due 2026-12-20: due soon
+    assert len(_queue(session)) == 1
+
+    interval = session.get_one(ServiceInterval, interval_id)
+    maintenance.update_interval_limits(session, car, interval, {"every_months": 12}, T)
+    session.commit()
+
+    [later] = _queue(session, date(2027, 6, 10))  # due 2027-06-20 under the new limit
+    assert session.get_one(ServiceReminder, later).due_on == date(2027, 6, 20)
+
+
+def test_tightened_interval_keeps_its_reminder(session: Session) -> None:
+    car = make_vehicle(session)
+    _log(session, car, date(2026, 6, 20))
+    interval_id = _interval(session, car, 6)
+    _queue(session)
+
+    interval = session.get_one(ServiceInterval, interval_id)
+    maintenance.update_interval_limits(session, car, interval, {"every_months": 5}, T)
+    session.commit()
+
+    assert _queue(session) == []  # still due: no second reminder for this cycle
+
+
+def test_service_without_km_counts_from_that_days_reading(session: Session) -> None:
+    car = make_vehicle(session)
+    session.add(OdometerReading(vehicle_id=car.id, km=10_000, read_on=date(2026, 1, 1)))
+    session.add(OdometerReading(vehicle_id=car.id, km=20_000, read_on=date(2026, 6, 1)))
+    _log(session, car, date(2026, 6, 1))  # logged without km
+    session.add(
+        ServiceInterval(vehicle_id=car.id, service_type="oil_change", label_key="", every_km=8_000)
+    )
+    session.commit()
+
+    [state] = maintenance.maintenance_status(session, car, T).intervals
+
+    assert state.due.due_km == 28_000
+    assert state.due.status is maintenance.IntervalStatus.OVERDUE  # estimate ~30,000 km

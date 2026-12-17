@@ -5,9 +5,10 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.orm import Session
 
-from carhub.api.deps import get_vin_decoder
+from carhub.api.deps import Today, get_vin_decoder
 from carhub.db import get_session
 from carhub.schemas.vehicles import (
+    ComplaintSpikeOut,
     ComplaintSummaryOut,
     DecodedVinOut,
     RecallOut,
@@ -15,7 +16,7 @@ from carhub.schemas.vehicles import (
     VehicleQuery,
     VinRecallsOut,
 )
-from carhub.services import vehicles
+from carhub.services import spikes, vehicles
 from carhub.services.vin import (
     DecodedVin,
     InvalidVinError,
@@ -36,16 +37,20 @@ def lookup(
     make: Annotated[str, Query(min_length=1, max_length=100, examples=["Honda"])],
     model: Annotated[str, Query(min_length=1, max_length=100, examples=["CR-V"])],
     year: Annotated[int, Query(ge=MIN_YEAR, le=MAX_YEAR, examples=[2017])],
+    today: Today,
 ) -> VehicleLookupOut:
     """Recalls (NHTSA and Transport Canada) and complaint history for one vehicle.
 
     Names are matched loosely: case, spacing and punctuation don't matter (``CR-V`` =
     ``crv``), and known aliases are applied (``Chevy`` = ``Chevrolet``).
-    Complaint data covers US vehicles only.
+    Complaint data covers US vehicles only. ``complaint_spikes`` lists months when
+    complaints about one system rose well above the year before: an early warning,
+    not a confirmed defect.
     """
     key = vehicles.resolve_vehicle_key(session, make, model)
     recalls = vehicles.recalls_for(session, key, year)
     summary = vehicles.complaint_summary(session, key, year)
+    recent = spikes.recent_spikes(session, key.make_key, key.model_key, year, today)
     return VehicleLookupOut(
         vehicle=VehicleQuery(
             make=make.strip(),
@@ -56,6 +61,7 @@ def lookup(
         ),
         recalls=[RecallOut.model_validate(r) for r in recalls],
         complaints=ComplaintSummaryOut.model_validate(summary),
+        complaint_spikes=[ComplaintSpikeOut.model_validate(s) for s in recent],
     )
 
 

@@ -11,10 +11,16 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from enum import StrEnum
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from carhub.models import MaintenanceLog, OdometerReading, ServiceInterval, Vehicle
+from carhub.models import (
+    MaintenanceLog,
+    OdometerReading,
+    ServiceInterval,
+    ServiceReminder,
+    Vehicle,
+)
 from carhub.naming import name_key
 from carhub.services import garage
 
@@ -260,13 +266,37 @@ def get_interval(session: Session, vehicle: Vehicle, interval_id: int) -> Servic
     )
 
 
-def update_interval_limits(interval: ServiceInterval, changes: dict[str, int | None]) -> None:
-    """Apply ``every_km`` / ``every_months`` changes; at least one limit must remain."""
+def update_interval_limits(
+    session: Session,
+    vehicle: Vehicle,
+    interval: ServiceInterval,
+    changes: dict[str, int | None],
+    today: date,
+) -> None:
+    """Apply ``every_km`` / ``every_months`` changes; at least one limit must remain.
+
+    If the new limits mean the service is no longer due, the current cycle's reminder
+    is dropped, so the owner is reminded again when the new limit comes due.
+    """
     every_km = changes.get("every_km", interval.every_km)
     every_months = changes.get("every_months", interval.every_months)
     if every_km is None and every_months is None:
         raise NoLimitError("An interval needs every_km, every_months or both.")
     interval.every_km, interval.every_months = every_km, every_months
+    session.flush()
+    state = next(
+        s for s in maintenance_status(session, vehicle, today).intervals if s.interval is interval
+    )
+    if state.last is not None and state.due.status not in (
+        IntervalStatus.DUE_SOON,
+        IntervalStatus.OVERDUE,
+    ):
+        session.execute(
+            delete(ServiceReminder).where(
+                ServiceReminder.interval_id == interval.id,
+                ServiceReminder.last_log_id == state.last.id,
+            )
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,6 +312,15 @@ class MaintenanceStatus:
     intervals: list[IntervalState]
 
 
+def _km_at_service(log: MaintenanceLog, readings: Sequence[tuple[date, int]]) -> int | None:
+    """The km of a service: as logged, or else the latest odometer reading on or before
+    that day, so a km limit still works when the service was logged without km."""
+    if log.km is not None:
+        return log.km
+    before = [km for on, km in readings if on <= log.serviced_on]
+    return max(before) if before else None
+
+
 def maintenance_status(session: Session, vehicle: Vehicle, today: date) -> MaintenanceStatus:
     """The estimated odometer and where each of the vehicle's intervals stands."""
     readings = [(r.read_on, r.km) for r in garage.list_odometer_readings(session, vehicle)]
@@ -293,7 +332,7 @@ def maintenance_status(session: Session, vehicle: Vehicle, today: date) -> Maint
             every_km=interval.every_km,
             every_months=interval.every_months,
             last_done_on=last.serviced_on if last else None,
-            last_done_km=last.km if last else None,
+            last_done_km=_km_at_service(last, readings) if last else None,
             estimate=estimate,
             today=today,
         )

@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from carhub.services.reminders import CHECK_SERVICE_REMINDERS
+from carhub.services.spikes import DETECT_COMPLAINT_SPIKES
 from carhub.worker.queue import NewJob, enqueue_many
 
 
@@ -42,6 +43,8 @@ INGEST_SCHEDULE: tuple[ScheduledJob, ...] = (
 # Owner alerts that run whether or not ingests are scheduled.
 ALERT_SCHEDULE: tuple[ScheduledJob, ...] = (
     ScheduledJob("service-reminders", CHECK_SERVICE_REMINDERS, timedelta(days=1)),
+    # Also queued after each complaints ingest; weekly in case ingests are off.
+    ScheduledJob("complaint-spikes", DETECT_COMPLAINT_SPIKES, timedelta(days=7)),
 )
 
 _NEXT_RUN = text(
