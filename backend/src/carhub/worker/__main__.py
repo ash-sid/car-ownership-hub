@@ -22,7 +22,7 @@ from carhub.services.email import SmtpEmailSender
 from carhub.worker import queue
 from carhub.worker.handlers import default_handlers
 from carhub.worker.runner import Worker
-from carhub.worker.schedule import INGEST_SCHEDULE
+from carhub.worker.schedule import ALERT_SCHEDULE, INGEST_SCHEDULE
 
 log = logging.getLogger("carhub.worker")
 
@@ -34,7 +34,7 @@ def _run() -> int:
     worker = Worker(
         get_engine(),
         default_handlers(SmtpEmailSender(settings)),
-        schedule=INGEST_SCHEDULE if settings.scheduled_ingest else (),
+        schedule=ALERT_SCHEDULE + (INGEST_SCHEDULE if settings.scheduled_ingest else ()),
         poll_interval=settings.worker_poll_seconds,
     )
     if not settings.scheduled_ingest:
