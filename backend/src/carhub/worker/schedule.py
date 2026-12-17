@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from carhub.services.reminders import CHECK_SERVICE_REMINDERS
 from carhub.worker.queue import NewJob, enqueue_many
 
 
@@ -36,6 +37,11 @@ INGEST_SCHEDULE: tuple[ScheduledJob, ...] = (
     ScheduledJob(
         "nhtsa-complaints", "ingest", timedelta(days=7), {"pipeline": "nhtsa-complaints"}, 3
     ),
+)
+
+# Owner alerts that run whether or not ingests are scheduled.
+ALERT_SCHEDULE: tuple[ScheduledJob, ...] = (
+    ScheduledJob("service-reminders", CHECK_SERVICE_REMINDERS, timedelta(days=1)),
 )
 
 _NEXT_RUN = text(

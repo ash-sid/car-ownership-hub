@@ -1,9 +1,11 @@
 """Job handlers by job type."""
 
-from datetime import timedelta
+from datetime import date, timedelta
+
+from sqlalchemy.orm import Session
 
 from carhub.pipeline.registry import PIPELINES
-from carhub.services import notifications
+from carhub.services import notifications, reminders
 from carhub.services.email import EmailSender
 from carhub.worker.runner import Handler, JobContext, PermanentJobError
 
@@ -39,14 +41,34 @@ def notify_recall(ctx: JobContext, sender: EmailSender) -> None:
     notifications.send_recall_alert(ctx.engine, match_id, sender, reason)
 
 
+def check_service_reminders(ctx: JobContext) -> None:
+    """Record reminders for services that have come due and queue their emails."""
+    with Session(ctx.engine) as session, session.begin():
+        reminders.queue_due_reminders(session, date.today())
+
+
+def notify_service_reminder(ctx: JobContext, sender: EmailSender) -> None:
+    """Email an owner about services coming due. Payload: ``{"reminder_id": <id>}``."""
+    reminder_id = ctx.job.payload.get("reminder_id")
+    if not isinstance(reminder_id, int):
+        raise InvalidJobError(f"Bad reminder_id {reminder_id!r}")
+    reminders.send_service_reminder(ctx.engine, reminder_id, sender)
+
+
 def default_handlers(sender: EmailSender | None = None) -> dict[str, Handler]:
     """Handlers for every job type. Without a ``sender``, email jobs aren't run."""
     handlers = {
         # The complaints file is several hundred MB; allow plenty of time.
         "ingest": Handler(run_ingest, lease=timedelta(hours=2)),
+        reminders.CHECK_SERVICE_REMINDERS: Handler(
+            check_service_reminders, lease=timedelta(minutes=10)
+        ),
     }
     if sender is not None:
         handlers[notifications.NOTIFY_RECALL] = Handler(
             lambda ctx: notify_recall(ctx, sender), lease=timedelta(minutes=2)
+        )
+        handlers[reminders.NOTIFY_SERVICE_REMINDER] = Handler(
+            lambda ctx: notify_service_reminder(ctx, sender), lease=timedelta(minutes=2)
         )
     return handlers
