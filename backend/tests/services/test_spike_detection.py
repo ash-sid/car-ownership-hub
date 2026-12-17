@@ -93,7 +93,7 @@ def test_missing_months_count_as_zero(engine: Engine, session: Session) -> None:
     # Six months of 4 and six with none: mean 2, sd 2. 9 is above 2 + 3 * 2.
     add(session, *(complaint(received=month_before(m)) for m in range(1, 7) for _ in range(4)))
     add(session, *(complaint() for _ in range(9)))
-    [spike_id] = detect(engine)
+    assert len(detect(engine)) == 1
     [spike] = stored(session)
     assert (spike.count, spike.baseline_mean, spike.baseline_std) == (9, 2.0, 2.0)
 
@@ -101,7 +101,7 @@ def test_missing_months_count_as_zero(engine: Engine, session: Session) -> None:
 def test_older_complaints_outside_baseline_ignored(engine: Engine, session: Session) -> None:
     add(session, *(complaint(received=month_before(13)) for _ in range(50)))
     add(session, *(complaint() for _ in range(5)))
-    [spike_id] = detect(engine)
+    assert len(detect(engine)) == 1
     assert stored(session)[0].baseline_mean == 0.0
 
 
