@@ -16,8 +16,8 @@ It's for people who buy used cars or own a car second-hand. Manufacturers send r
 notices to the original registered owner, so later owners often never hear about them.
 
 Status: the back end works. It covers the data pipelines, accounts, the garage, recall
-matching, background jobs and recall emails. Maintenance reminders, complaint-spike
-warnings and a web front end are next.
+matching, background jobs, recall emails, service reminders and complaint-spike
+warnings. Caching, rate limiting, deployment and a web front end are next.
 
 ## Stack
 
@@ -64,6 +64,14 @@ docker compose exec api python -m carhub.pipeline nhtsa-complaints
 The full complaints file is large (2.3 million complaints since 1995, about 1.6 GB in
 Postgres, roughly 2.5 minutes to load). To load a smaller window, download one of
 NHTSA's five-year `COMPLAINTS_RECEIVED_YYYY-YYYY.zip` files and pass it with `--file`.
+
+Complaint spikes are checked after each complaints ingest and once a week. Only spikes
+in the last finished month send emails. To fill in earlier months for the lookups
+without emailing anyone:
+
+```powershell
+docker compose exec worker python -m carhub.worker backfill-spikes --months 12
+```
 
 To load a file you already downloaded, run it from the host instead:
 
@@ -134,6 +142,26 @@ The recall list can be filtered with `?status=needs_attention`. It also returns 
 `notice` explaining what the data can't show, with links to official VIN checks. Each
 recall has an `official_url` pointing at its NHTSA or Transport Canada page.
 
+### Maintenance
+
+Log services and set how often each is due, by km, by months, or both (whichever comes
+first). Service types are a fixed list (`GET /garage/service-types`), plus `other` with
+a label of your own:
+
+```powershell
+Invoke-RestMethod -Method Post http://localhost:8000/garage/vehicles/1/intervals -Headers $h `
+  -ContentType "application/json" `
+  -Body '{"service_type": "oil_change", "every_km": 8000, "every_months": 6, "last_done_on": "2026-06-01", "last_done_km": 170000}'
+Invoke-RestMethod -Method Post http://localhost:8000/garage/vehicles/1/services -Headers $h `
+  -ContentType "application/json" -Body '{"service_type": "oil_change", "km": 182000}'
+Invoke-RestMethod http://localhost:8000/garage/vehicles/1/maintenance -Headers $h
+```
+
+A service logged with km also counts as an odometer reading, so it has to fit between
+the readings around it. `/maintenance` estimates today's odometer from your readings and
+gives each interval its next due date and km, with a status: `ok`, `due_soon` (within 14
+days or 1,000 km), `overdue`, or `no_history` until the service has been logged once.
+
 ### Looking up a vehicle
 
 ```powershell
@@ -145,6 +173,10 @@ complaint summary: totals (crashes, fires, injuries, deaths) and the five
 most-complained-about systems. NHTSA files one complaint that names several components
 as several lines, so totals count complaints once while the ranking counts each
 component mention.
+
+`complaint_spikes` lists the months in the last year when complaints about one system
+jumped (see [Complaint spikes](#complaint-spikes)). A saved vehicle has the same list at
+`GET /garage/vehicles/{id}/complaint-spikes`.
 
 ### Decoding a VIN
 
@@ -228,8 +260,9 @@ at an hour, with some random jitter). Once a job has used its attempts it is mar
 `failed` with the last error. A job that can't succeed, such as one with a malformed
 payload, fails at once without retrying. A partial unique index on `dedupe_key` allows
 at most one queued or running copy of the same work. The schedule relies on it: each
-recurring ingest has one key, so only one run is ever pending, however many workers
-check the schedule.
+recurring job has one key, so only one run is ever pending, however many workers
+check the schedule. Besides the ingests, the schedule runs the service reminder check
+daily and the spike check weekly. Those two run even with `SCHEDULED_INGEST=false`.
 
 Because a job can run again after a crash, every handler is idempotent. Ingests upsert
 full dumps, and recall emails check before sending (below).
@@ -280,6 +313,42 @@ of the others are cases where NHTSA split one Canadian recall into several campa
 Both records are kept. The garage list shows each one's twin in `also_published_as`,
 and emails describe the recall once, linking both publishers' pages. A recall isn't
 emailed if its twin was already emailed or marked fixed or not applicable.
+
+### Service reminders
+
+Between readings, the odometer is estimated as the latest reading plus the average km
+per day over the last year of readings. If the readings span less than two weeks, the
+rate is too noisy to project from and only the month limit applies.
+
+The daily check records a reminder for every service that is due soon or overdue and
+queues its email. A reminder belongs to one due cycle (from one logged service to the
+next), and `(interval_id, last_log_id)` is unique, so a cycle gets one reminder however
+often the check runs. Sending works like recall emails: one email per car covering every
+service that's due. A reminder whose service gets logged before the email goes out is
+dropped. If an owner moves an interval out so the service is no longer due, the reminder
+is dropped too, and they're reminded again at the new due date.
+
+### Complaint spikes
+
+A spike is a month in which complaints about one system of one model year rose well
+above the year before. For every make, model, model year and system, the number of
+complaints received last month is compared with the 12 months before it. The month is
+flagged when the count is at least 5 and more than the mean plus three standard
+deviations (a month with no complaints counts as 0). The minimum is there because a
+model year with almost no complaints has a deviation near zero, so two or three would
+otherwise count as a spike. Only finished months are checked: the complaints file is
+refreshed weekly, so the current month always looks low.
+
+One SQL statement does the whole check and reads only the 13 months involved. It takes
+about half a second over 2.2 million complaints. A model year whose first complaint came
+in less than six months earlier has little history to compare against, so its spikes are
+kept but flagged, with a note that the rise may partly reflect more cars on the road.
+
+New spikes are matched to saved vehicles in the same transaction, with a unique key per
+vehicle and spike, and each owner gets one email per car. A spike that carries on into
+the next month doesn't send another email. The email says plainly that owners filed more
+complaints with NHTSA, which doesn't verify them, and that this isn't a confirmed
+defect.
 
 ## Data sources
 
