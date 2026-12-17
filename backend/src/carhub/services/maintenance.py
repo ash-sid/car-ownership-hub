@@ -11,6 +11,13 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from enum import StrEnum
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from carhub.models import MaintenanceLog, OdometerReading, ServiceInterval, Vehicle
+from carhub.naming import name_key
+from carhub.services import garage
+
 DUE_SOON_DAYS = 14
 DUE_SOON_KM = 1_000
 # The rate comes from the last year of readings: recent enough to follow changes in
@@ -106,3 +113,189 @@ def interval_due(
     else:
         status = IntervalStatus.OK
     return IntervalDue(status, due_on, due_km)
+
+
+class DuplicateIntervalError(Exception):
+    """The vehicle already has an interval for this service."""
+
+
+class NoLimitError(ValueError):
+    """An interval would be left with neither a km nor a month limit."""
+
+
+def service_type_label(service_type: str) -> str:
+    """Display name of a service type: ``cabin_air_filter`` → ``Cabin air filter``."""
+    return service_type.replace("_", " ").capitalize()
+
+
+def label_key(label: str | None) -> str:
+    """Matching key of an ``other`` label; empty for the fixed types."""
+    return name_key(label) if label else ""
+
+
+def add_service_log(
+    session: Session,
+    vehicle: Vehicle,
+    *,
+    service_type: str,
+    label: str | None,
+    serviced_on: date,
+    km: int | None,
+    notes: str | None,
+) -> MaintenanceLog:
+    """Log a service. With ``km``, also records that odometer reading for the day,
+    unless the same reading is already there.
+
+    Raises :class:`garage.OdometerOrderError` (nothing is saved) if ``km`` contradicts
+    the readings before or after that day.
+    """
+    if km is not None:
+        recorded = session.scalar(
+            select(OdometerReading.id).where(
+                OdometerReading.vehicle_id == vehicle.id,
+                OdometerReading.read_on == serviced_on,
+                OdometerReading.km == km,
+            )
+        )
+        if recorded is None:
+            garage.add_odometer_reading(session, vehicle, km, serviced_on)
+    log = MaintenanceLog(
+        vehicle_id=vehicle.id,
+        service_type=service_type,
+        label=label,
+        label_key=label_key(label),
+        serviced_on=serviced_on,
+        km=km,
+        notes=notes,
+    )
+    session.add(log)
+    session.flush()
+    return log
+
+
+def list_service_logs(session: Session, vehicle: Vehicle) -> list[MaintenanceLog]:
+    """The vehicle's service history, newest first."""
+    return list(
+        session.scalars(
+            select(MaintenanceLog)
+            .where(MaintenanceLog.vehicle_id == vehicle.id)
+            .order_by(MaintenanceLog.serviced_on.desc(), MaintenanceLog.id.desc())
+        )
+    )
+
+
+def get_service_log(session: Session, vehicle: Vehicle, log_id: int) -> MaintenanceLog | None:
+    return session.scalar(
+        select(MaintenanceLog).where(
+            MaintenanceLog.id == log_id, MaintenanceLog.vehicle_id == vehicle.id
+        )
+    )
+
+
+def last_service(
+    session: Session, vehicle_id: int, service_type: str, key: str
+) -> MaintenanceLog | None:
+    """The most recent log of this service (latest date, then latest entered)."""
+    return session.scalar(
+        select(MaintenanceLog)
+        .where(
+            MaintenanceLog.vehicle_id == vehicle_id,
+            MaintenanceLog.service_type == service_type,
+            MaintenanceLog.label_key == key,
+        )
+        .order_by(MaintenanceLog.serviced_on.desc(), MaintenanceLog.id.desc())
+        .limit(1)
+    )
+
+
+def add_interval(
+    session: Session,
+    vehicle: Vehicle,
+    *,
+    service_type: str,
+    label: str | None,
+    every_km: int | None,
+    every_months: int | None,
+) -> ServiceInterval:
+    """Add an interval. Raises :class:`DuplicateIntervalError` if this service
+    (same type, or same ``other`` label) already has one."""
+    key = label_key(label)
+    exists = session.scalar(
+        select(ServiceInterval.id).where(
+            ServiceInterval.vehicle_id == vehicle.id,
+            ServiceInterval.service_type == service_type,
+            ServiceInterval.label_key == key,
+        )
+    )
+    if exists is not None:
+        raise DuplicateIntervalError("This service already has an interval.")
+    interval = ServiceInterval(
+        vehicle_id=vehicle.id,
+        service_type=service_type,
+        label=label,
+        label_key=key,
+        every_km=every_km,
+        every_months=every_months,
+    )
+    session.add(interval)
+    session.flush()
+    return interval
+
+
+def list_intervals(session: Session, vehicle: Vehicle) -> list[ServiceInterval]:
+    return list(
+        session.scalars(
+            select(ServiceInterval)
+            .where(ServiceInterval.vehicle_id == vehicle.id)
+            .order_by(ServiceInterval.id)
+        )
+    )
+
+
+def get_interval(session: Session, vehicle: Vehicle, interval_id: int) -> ServiceInterval | None:
+    return session.scalar(
+        select(ServiceInterval).where(
+            ServiceInterval.id == interval_id, ServiceInterval.vehicle_id == vehicle.id
+        )
+    )
+
+
+def update_interval_limits(interval: ServiceInterval, changes: dict[str, int | None]) -> None:
+    """Apply ``every_km`` / ``every_months`` changes; at least one limit must remain."""
+    every_km = changes.get("every_km", interval.every_km)
+    every_months = changes.get("every_months", interval.every_months)
+    if every_km is None and every_months is None:
+        raise NoLimitError("An interval needs every_km, every_months or both.")
+    interval.every_km, interval.every_months = every_km, every_months
+
+
+@dataclass(frozen=True, slots=True)
+class IntervalState:
+    interval: ServiceInterval
+    last: MaintenanceLog | None
+    due: IntervalDue
+
+
+@dataclass(frozen=True, slots=True)
+class MaintenanceStatus:
+    estimate: OdometerEstimate | None
+    intervals: list[IntervalState]
+
+
+def maintenance_status(session: Session, vehicle: Vehicle, today: date) -> MaintenanceStatus:
+    """The estimated odometer and where each of the vehicle's intervals stands."""
+    readings = [(r.read_on, r.km) for r in garage.list_odometer_readings(session, vehicle)]
+    estimate = estimate_odometer(readings, today)
+    states = []
+    for interval in list_intervals(session, vehicle):
+        last = last_service(session, vehicle.id, interval.service_type, interval.label_key)
+        due = interval_due(
+            every_km=interval.every_km,
+            every_months=interval.every_months,
+            last_done_on=last.serviced_on if last else None,
+            last_done_km=last.km if last else None,
+            estimate=estimate,
+            today=today,
+        )
+        states.append(IntervalState(interval, last, due))
+    return MaintenanceStatus(estimate, states)
