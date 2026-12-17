@@ -13,6 +13,7 @@ from carhub.models.maintenance import (
 )
 from carhub.models.match import VehicleRecallMatch
 from carhub.models.recall import Recall
+from carhub.models.spike import ComplaintSpike, VehicleSpikeAlert
 from carhub.models.user import User
 from carhub.models.vehicle import OdometerReading, Vehicle
 
@@ -20,6 +21,7 @@ __all__ = [
     "SERVICE_TYPES",
     "Base",
     "Complaint",
+    "ComplaintSpike",
     "IngestionRun",
     "Job",
     "MaintenanceLog",
@@ -31,4 +33,5 @@ __all__ = [
     "User",
     "Vehicle",
     "VehicleRecallMatch",
+    "VehicleSpikeAlert",
 ]
