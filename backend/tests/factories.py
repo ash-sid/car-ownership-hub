@@ -1,8 +1,13 @@
 """Rows for tests that work below the API."""
 
+import itertools
+from datetime import date
+
 from sqlalchemy.orm import Session
 
-from carhub.models import User, Vehicle
+from carhub.models import Complaint, User, Vehicle
+
+_complaint_ids = itertools.count(1)
 
 
 def make_vehicle(
@@ -33,3 +38,28 @@ def make_vehicle(
     session.add(vehicle)
     session.commit()
     return vehicle
+
+
+def make_complaint(
+    system: str,
+    received: date,
+    *,
+    odi: str | None = None,
+    model_key: str = "ODYSSEY",
+    year: int = 2024,
+) -> Complaint:
+    """An unsaved HONDA complaint about ``system`` received on ``received``."""
+    n = next(_complaint_ids)
+    return Complaint(
+        cmplid=f"C{n}",
+        odi_number=odi or f"ODI{n}",
+        make="HONDA",
+        model=model_key,
+        raw_make_key="HONDA",
+        raw_model_key=model_key,
+        make_key="HONDA",
+        model_key=model_key,
+        model_year=year,
+        component=system,
+        received_date=received,
+    )

@@ -1,6 +1,5 @@
 """Monthly complaint spikes: this month's count against the 12 months before it."""
 
-import itertools
 from datetime import date
 
 import pytest
@@ -10,9 +9,9 @@ from sqlalchemy.orm import Session
 from carhub.models import Complaint, ComplaintSpike
 from carhub.services import spikes
 from carhub.services.maintenance import add_months
+from tests.factories import make_complaint
 
 PERIOD = date(2026, 11, 1)
-_ids = itertools.count(1)
 
 
 def complaint(
@@ -22,20 +21,7 @@ def complaint(
     odi: str | None = None,
     year: int = 2024,
 ) -> Complaint:
-    n = next(_ids)
-    return Complaint(
-        cmplid=f"C{n}",
-        odi_number=odi or f"ODI{n}",
-        make="HONDA",
-        model="ODYSSEY",
-        raw_make_key="HONDA",
-        raw_model_key="ODYSSEY",
-        make_key="HONDA",
-        model_key="ODYSSEY",
-        model_year=year,
-        component=system,
-        received_date=received,
-    )
+    return make_complaint(system, received, odi=odi, year=year)
 
 
 def add(session: Session, *rows: Complaint) -> None:
