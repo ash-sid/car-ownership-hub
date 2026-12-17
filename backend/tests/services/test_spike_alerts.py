@@ -170,3 +170,31 @@ def test_backfill_command(
 
     assert "stored 1 spikes" in capsys.readouterr().out
     assert count(session, ComplaintSpike) == 1
+
+
+def test_spike_running_three_months_emails_once(engine: Engine, session: Session) -> None:
+    odyssey(session)
+    sender = FakeSender()
+    for month, today, n in (
+        (OCT, date(2026, 11, 16), 5),
+        (NOV, TODAY, 20),
+        (date(2026, 12, 1), date(2027, 1, 16), 60),
+    ):
+        complaints(session, month, n=n)
+        spike_ids, _ = spikes.run_spike_check(engine, today)
+        assert len(spike_ids) == 1
+        drain(engine, sender)
+
+    assert len(sender.sent) == 1
+    assert count(session, VehicleSpikeAlert) == 3  # continuing months stored, not emailed
+
+
+def test_backfilled_spike_still_alerts_when_it_continues(engine: Engine, session: Session) -> None:
+    odyssey(session)
+    complaints(session, OCT)
+    spikes.backfill_spikes(engine, TODAY, months=1)  # October, no alerts
+    complaints(session, NOV, n=20)
+
+    _, alert_ids = check(engine)
+
+    assert len(alert_ids) == 1

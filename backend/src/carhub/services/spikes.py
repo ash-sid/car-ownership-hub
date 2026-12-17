@@ -103,23 +103,23 @@ _DETECT = text(
 
 _CREATE_ALERTS = text(
     """
-    INSERT INTO vehicle_spike_alerts (vehicle_id, spike_id)
-    SELECT v.id, s.id
+    INSERT INTO vehicle_spike_alerts (vehicle_id, spike_id, notified_at)
+    SELECT v.id, s.id,
+           CASE WHEN EXISTS (
+               SELECT 1
+               FROM vehicle_spike_alerts a
+               JOIN complaint_spikes earlier ON earlier.id = a.spike_id
+               WHERE a.vehicle_id = v.id
+                 AND earlier.system = s.system
+                 AND earlier.period = CAST(s.period - make_interval(months => 1) AS date)
+           ) THEN now() END
     FROM complaint_spikes s
     JOIN vehicles v
       ON v.make_key = s.make_key AND v.model_key = s.model_key AND v.model_year = s.model_year
     WHERE s.id = ANY(:ids)
-      AND NOT EXISTS (
-          SELECT 1
-          FROM vehicle_spike_alerts a
-          JOIN complaint_spikes earlier ON earlier.id = a.spike_id
-          WHERE a.vehicle_id = v.id
-            AND earlier.system = s.system
-            AND earlier.period = CAST(s.period - make_interval(months => 1) AS date)
-      )
     ORDER BY v.id, s.id
     ON CONFLICT (vehicle_id, spike_id) DO NOTHING
-    RETURNING id
+    RETURNING id, notified_at IS NULL AS to_send
     """
 )
 
@@ -167,12 +167,15 @@ def create_spike_alerts(conn: Connection, spike_ids: Sequence[int]) -> list[int]
     """Record an alert for every saved vehicle each new spike applies to, and queue
     its email, in the caller's transaction.
 
-    A vehicle already alerted about the same system the month before isn't alerted
-    again: the spike is continuing, not new. Returns the ids of new alerts.
+    A vehicle that had an alert about the same system the month before isn't emailed
+    again: the spike is continuing, not new. Its alert is still stored, already marked
+    notified, so the next month's check also sees the spike as continuing. Returns the
+    ids of the alerts to email.
     """
     if not spike_ids:
         return []
-    alert_ids = list(conn.execute(_CREATE_ALERTS, {"ids": list(spike_ids)}).scalars())
+    rows = conn.execute(_CREATE_ALERTS, {"ids": list(spike_ids)}).all()
+    alert_ids = [alert_id for alert_id, to_send in rows if to_send]
     enqueue_many(
         conn,
         (
