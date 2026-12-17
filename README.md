@@ -19,16 +19,6 @@ Status: the back end works. It covers the data pipelines, accounts, the garage, 
 matching, background jobs, recall emails, service reminders and complaint-spike
 warnings. Caching, rate limiting, deployment and a web front end are next.
 
-## Stack
-
-- **API:** Python 3.12, FastAPI, Pydantic
-- **Auth:** argon2id password hashing (pwdlib), JWT bearer tokens (PyJWT)
-- **Database:** PostgreSQL 16, SQLAlchemy 2, Alembic migrations
-- **Background jobs:** a job queue in a Postgres table, worked with `SELECT ... FOR UPDATE SKIP LOCKED`
-- **Email:** SMTP; Mailpit catches everything locally
-- **Local services:** Docker Compose (Postgres, Redis, Mailpit, API, worker)
-- **CI:** GitHub Actions: ruff, mypy (strict), and pytest against real Postgres and Mailpit services
-
 ## Running locally
 
 You need Docker Desktop and [uv](https://docs.astral.sh/uv/).
