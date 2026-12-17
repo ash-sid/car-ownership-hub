@@ -5,7 +5,12 @@ from carhub.models.base import Base
 from carhub.models.complaint import Complaint
 from carhub.models.ingestion import IngestionRun
 from carhub.models.job import Job
-from carhub.models.maintenance import SERVICE_TYPES, MaintenanceLog, ServiceInterval
+from carhub.models.maintenance import (
+    SERVICE_TYPES,
+    MaintenanceLog,
+    ServiceInterval,
+    ServiceReminder,
+)
 from carhub.models.match import VehicleRecallMatch
 from carhub.models.recall import Recall
 from carhub.models.user import User
@@ -22,6 +27,7 @@ __all__ = [
     "OdometerReading",
     "Recall",
     "ServiceInterval",
+    "ServiceReminder",
     "User",
     "Vehicle",
     "VehicleRecallMatch",

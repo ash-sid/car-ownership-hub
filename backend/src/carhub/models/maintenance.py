@@ -96,3 +96,26 @@ class ServiceInterval(Base):
     every_km: Mapped[int | None] = mapped_column(Integer)
     every_months: Mapped[int | None] = mapped_column(SmallInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ServiceReminder(Base):
+    """A reminder that a service is coming due, one per due cycle.
+
+    A cycle is the time from one logged service to the next, so the unique key on
+    ``(interval_id, last_log_id)`` lets the daily check run any number of times
+    without creating a second reminder. Logging the service starts a new cycle.
+    ``notified_at`` is set when the owner has been emailed.
+    """
+
+    __tablename__ = "service_reminders"
+    __table_args__ = (UniqueConstraint("interval_id", "last_log_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    interval_id: Mapped[int] = mapped_column(ForeignKey("service_intervals.id", ondelete="CASCADE"))
+    last_log_id: Mapped[int] = mapped_column(
+        ForeignKey("maintenance_logs.id", ondelete="CASCADE"), index=True
+    )
+    due_on: Mapped[date | None] = mapped_column(Date)
+    due_km: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
