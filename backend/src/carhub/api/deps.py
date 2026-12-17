@@ -1,5 +1,6 @@
 """Shared FastAPI dependencies."""
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
@@ -41,3 +42,11 @@ def get_current_user(
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_today() -> date:
+    """Today's date; a dependency so tests can fix the day."""
+    return date.today()
+
+
+Today = Annotated[date, Depends(get_today)]
