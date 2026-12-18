@@ -17,6 +17,7 @@ from carhub.naming import clean_name, name_key
 from carhub.pipeline.errors import IngestError
 from carhub.pipeline.runs import RunStats
 from carhub.pipeline.staging import copy_into_staging
+from carhub.services import data_quality
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,10 +133,19 @@ RETURNING r.id, (r.xmax = 0) AS inserted
 """
 
 
-def load_recalls(conn: Connection, source: str, rows: Iterable[RecallRow], stats: RunStats) -> None:
+def load_recalls(
+    conn: Connection,
+    source: str,
+    rows: Iterable[RecallRow],
+    stats: RunStats,
+    *,
+    full_load: bool = False,
+) -> None:
     """Stage ``rows`` and upsert them into ``recalls`` for ``source``.
 
     Runs inside the caller's transaction: if anything fails, nothing is written.
+    ``full_load`` says ``rows`` is the whole published file (not a hand-picked window),
+    which turns on the row-count guard.
     Updates ``stats`` with rows read, inserted and updated, and the new recall ids.
     """
     stats.rows_read += copy_into_staging(
@@ -144,6 +154,10 @@ def load_recalls(conn: Connection, source: str, rows: Iterable[RecallRow], stats
 
     if stats.rows_read == 0:
         raise IngestError("The source file contained no usable recall rows.")
+    if full_load:
+        data_quality.check_row_count(
+            conn, stats.run_id, stats.rows_read, data_quality.RECALLS_MIN_RATIO
+        )
 
     for recall_id, inserted in conn.execute(text(_UPSERT), {"source": source}):
         if inserted:

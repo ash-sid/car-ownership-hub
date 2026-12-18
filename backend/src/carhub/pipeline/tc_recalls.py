@@ -94,7 +94,7 @@ def run(engine: Engine, file: Path | None = None) -> RunStats:
         path = file or download(FULL_CSV_URL, get_settings().data_dir / "tc" / "vrdb_full.csv")
         skipped = SkipCounter()
         with path.open(encoding="utf-8-sig", newline="") as fh, engine.begin() as conn:
-            load_recalls(conn, SOURCE, parse(fh, skipped), stats)
+            load_recalls(conn, SOURCE, parse(fh, skipped), stats, full_load=file is None)
             # Same transaction: a recall is never visible without its matches, and a
             # match never exists without its alert job.
             notifications.enqueue_recall_alerts(conn, matching.match(conn))
