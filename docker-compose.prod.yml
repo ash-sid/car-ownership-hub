@@ -1,0 +1,57 @@
+# Runs the stack so it can be shared over the internet from one machine.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile quick-tunnel up -d
+#
+# Every published port is bound to this machine only; the one way in from outside is a
+# Cloudflare Tunnel, which connects out to Cloudflare and forwards requests to the API.
+# Mailpit (the inbox for alert emails) is never published.
+#
+# Profiles: quick-tunnel gives a random https://<words>.trycloudflare.com address that
+# changes every time the tunnel restarts. named-tunnel serves a fixed address you set
+# up in your Cloudflare account; put its token in .env as TUNNEL_TOKEN.
+
+services:
+  postgres:
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
+  redis:
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+
+  mailpit:
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
+
+  api:
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    environment:
+      # Cloudflare passes the visitor's address in this header; rate limits use it.
+      TRUSTED_PROXY_HEADER: CF-Connecting-IP
+
+  worker:
+    restart: unless-stopped
+
+  quick-tunnel:
+    profiles: [quick-tunnel]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+
+  named-tunnel:
+    profiles: [named-tunnel]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN:-}
+    depends_on:
+      api:
+        condition: service_healthy
