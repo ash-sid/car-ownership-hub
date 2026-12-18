@@ -39,6 +39,7 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://carhub:${POSTGRES_PASSWORD}@postgres:5432/carhub
+      REDIS_URL: redis://redis:6379/0
       DATA_DIR: /app/data
     ports:
       - "${API_PORT:-8000}:8000"
@@ -67,6 +68,7 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://carhub:${POSTGRES_PASSWORD}@postgres:5432/carhub
+      REDIS_URL: redis://redis:6379/0
       DATA_DIR: /app/data
       SCHEDULED_INGEST: ${SCHEDULED_INGEST:-true}
       # Alerts go to Mailpit; open http://localhost:8025 to read them.
@@ -76,6 +78,8 @@ services:
       - ingest-data:/app/data
     depends_on:
       api:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       mailpit:
         condition: service_started

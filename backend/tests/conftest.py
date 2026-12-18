@@ -5,12 +5,14 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import redis
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, make_url, text
 from sqlalchemy.orm import Session
 
+from carhub.cache import get_cache
 from carhub.config import Settings, get_settings
 from carhub.db import get_engine, get_sessionmaker
 
@@ -48,6 +50,31 @@ def _database() -> Iterator[Engine]:
     engine = get_engine()
     yield engine
     engine.dispose()
+
+
+def _test_redis_url() -> str:
+    url = (
+        os.environ.get("TEST_REDIS_URL") or Settings().test_redis_url or "redis://localhost:6379/15"
+    )
+    if not url.endswith("/15"):
+        raise RuntimeError(f"Refusing to flush {url!r}: tests must use Redis database 15.")
+    return url
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _redis() -> None:
+    """Point the app at Redis database 15, which tests flush after each test."""
+    os.environ["REDIS_URL"] = _test_redis_url()
+    get_settings.cache_clear()
+    get_cache.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _clean_redis(_redis: None) -> Iterator[None]:
+    client = redis.Redis.from_url(_test_redis_url())
+    client.flushdb()
+    yield
+    client.flushdb()
 
 
 @pytest.fixture(autouse=True)
