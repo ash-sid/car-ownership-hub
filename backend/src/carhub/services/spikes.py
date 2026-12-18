@@ -20,6 +20,7 @@ from email.message import EmailMessage
 from sqlalchemy import Connection, Engine, func, select, text
 from sqlalchemy.orm import Session
 
+from carhub.cache import get_cache
 from carhub.models import ComplaintSpike, User, Vehicle, VehicleSpikeAlert
 from carhub.services.email import EmailSender
 from carhub.services.maintenance import add_months
@@ -201,6 +202,7 @@ def run_spike_check(engine: Engine, today: date) -> tuple[list[int], list[int]]:
     with engine.begin() as conn:
         spike_ids = detect_spikes(conn, last_finished_month(today))
         alert_ids = create_spike_alerts(conn, spike_ids)
+    get_cache().bump_version()  # lookups list recent spikes
     log.info("Spike check: %d new spikes, %d alerts", len(spike_ids), len(alert_ids))
     return spike_ids, alert_ids
 

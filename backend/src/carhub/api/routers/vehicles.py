@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.orm import Session
 
 from carhub.api.deps import Today, get_vin_decoder
+from carhub.cache import get_cache
 from carhub.db import get_session
 from carhub.schemas.vehicles import (
     ComplaintSpikeOut,
@@ -29,6 +30,7 @@ router = APIRouter(prefix="/vehicles", tags=["vehicles"])
 
 MIN_YEAR = 1900
 MAX_YEAR = 2100
+LOOKUP_CACHE_SECONDS = 600
 
 
 @router.get("/lookup")
@@ -48,21 +50,35 @@ def lookup(
     not a confirmed defect.
     """
     key = vehicles.resolve_vehicle_key(session, make, model)
+    query = VehicleQuery(
+        make=make.strip(),
+        model=model.strip(),
+        year=year,
+        make_key=key.make_key,
+        model_key=key.model_key,
+    )
+    # Cached by canonical keys, so spellings of one vehicle share an entry. Only the data
+    # is cached; the response still echoes the names the caller sent. The version in the
+    # key changes whenever data changes (see Cache.bump_version).
+    cache = get_cache()
+    cache_key = f"lookup:v{cache.version()}:{key.make_key}:{key.model_key}:{year}"
+    cached = cache.get_json(cache_key)
+    if cached is not None:
+        return VehicleLookupOut(vehicle=query, **cached)
+
     recalls = vehicles.recalls_for(session, key, year)
     summary = vehicles.complaint_summary(session, key, year)
     recent = spikes.recent_spikes(session, key.make_key, key.model_key, year, today)
-    return VehicleLookupOut(
-        vehicle=VehicleQuery(
-            make=make.strip(),
-            model=model.strip(),
-            year=year,
-            make_key=key.make_key,
-            model_key=key.model_key,
-        ),
+    result = VehicleLookupOut(
+        vehicle=query,
         recalls=[RecallOut.model_validate(r) for r in recalls],
         complaints=ComplaintSummaryOut.model_validate(summary),
         complaint_spikes=[ComplaintSpikeOut.model_validate(s) for s in recent],
     )
+    cache.set_json(
+        cache_key, result.model_dump(mode="json", exclude={"vehicle"}), LOOKUP_CACHE_SECONDS
+    )
+    return result
 
 
 DbSession = Annotated[Session, Depends(get_session)]

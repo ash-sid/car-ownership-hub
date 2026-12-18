@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from sqlalchemy import Engine, func, insert, update
 
+from carhub.cache import get_cache
 from carhub.models import IngestionRun
 
 log = logging.getLogger(__name__)
@@ -46,6 +47,9 @@ def track_run(engine: Engine, source: str) -> Iterator[RunStats]:
         log.exception("Ingest run %d (%s) failed", run_id, source)
         raise
     _finish(engine, stats, status="succeeded", error=None)
+    # Cached lookups may now be out of date. Bumping after the commit means a request
+    # can't re-cache the old data under the new version.
+    get_cache().bump_version()
     log.info(
         "Ingest run %d (%s) succeeded: read=%d inserted=%d updated=%d skipped=%d",
         run_id,
