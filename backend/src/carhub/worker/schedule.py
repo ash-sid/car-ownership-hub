@@ -13,6 +13,8 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from carhub.pipeline import nhtsa_complaints, nhtsa_recalls, tc_recalls
+from carhub.services.data_quality import CHECK_DATA_QUALITY
 from carhub.services.reminders import CHECK_SERVICE_REMINDERS
 from carhub.services.spikes import DETECT_COMPLAINT_SPIKES
 from carhub.worker.queue import NewJob, enqueue_many
@@ -45,7 +47,22 @@ ALERT_SCHEDULE: tuple[ScheduledJob, ...] = (
     ScheduledJob("service-reminders", CHECK_SERVICE_REMINDERS, timedelta(days=1)),
     # Also queued after each complaints ingest; weekly in case ingests are off.
     ScheduledJob("complaint-spikes", DETECT_COMPLAINT_SPIKES, timedelta(days=7)),
+    ScheduledJob("data-quality", CHECK_DATA_QUALITY, timedelta(days=1)),
 )
+
+# The ingestion_runs source each scheduled ingest records under.
+_RUN_SOURCES = {
+    "tc-recalls": tc_recalls.RUN_SOURCE,
+    "nhtsa-recalls": nhtsa_recalls.RUN_SOURCE,
+    "nhtsa-complaints": nhtsa_complaints.RUN_SOURCE,
+}
+
+
+def stale_after() -> dict[str, timedelta]:
+    """How long each scheduled ingest may go without succeeding: two of its intervals,
+    so one missed or failed run doesn't raise an alert."""
+    return {_RUN_SOURCES[item.name]: 2 * item.every for item in INGEST_SCHEDULE}
+
 
 _NEXT_RUN = text(
     """
