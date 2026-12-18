@@ -63,3 +63,5 @@ class Recall(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Set when a full load no longer contains this row; cleared if it comes back.
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

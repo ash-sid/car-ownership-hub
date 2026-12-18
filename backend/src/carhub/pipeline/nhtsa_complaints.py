@@ -227,17 +227,18 @@ WITH upserted AS (
         injured = EXCLUDED.injured,
         deaths = EXCLUDED.deaths,
         description = EXCLUDED.description,
+        retired_at = EXCLUDED.retired_at,
         updated_at = now()
     WHERE (
         c.odi_number, c.make, c.model, c.raw_make_key, c.raw_model_key, c.make_key,
         c.model_key, c.model_year, c.component, c.miles, c.km, c.fail_date,
-        c.received_date, c.crash, c.fire, c.injured, c.deaths, c.description
+        c.received_date, c.crash, c.fire, c.injured, c.deaths, c.description, c.retired_at
     ) IS DISTINCT FROM (
         EXCLUDED.odi_number, EXCLUDED.make, EXCLUDED.model, EXCLUDED.raw_make_key,
         EXCLUDED.raw_model_key, EXCLUDED.make_key, EXCLUDED.model_key, EXCLUDED.model_year,
         EXCLUDED.component, EXCLUDED.miles, EXCLUDED.km, EXCLUDED.fail_date,
         EXCLUDED.received_date, EXCLUDED.crash, EXCLUDED.fire, EXCLUDED.injured,
-        EXCLUDED.deaths, EXCLUDED.description
+        EXCLUDED.deaths, EXCLUDED.description, EXCLUDED.retired_at
     )
     RETURNING (c.xmax = 0) AS inserted
 )
@@ -245,6 +246,14 @@ SELECT
     count(*) FILTER (WHERE inserted) AS inserted,
     count(*) FILTER (WHERE NOT inserted) AS updated
 FROM upserted
+"""
+
+# After a full load, complaints missing from the file are retired (and un-retired by the
+# upsert if they return). An anti-join against staging, so unchanged rows aren't written.
+_RETIRE = """
+UPDATE complaints c SET retired_at = now()
+WHERE c.retired_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM stg_complaints s WHERE s.cmplid = c.cmplid)
 """
 
 
@@ -296,6 +305,10 @@ def load_complaints(
     inserted, updated = conn.execute(text(_UPSERT)).one()
     stats.rows_inserted += inserted
     stats.rows_updated += updated
+    if full_load:
+        retired = conn.execute(text(_RETIRE)).rowcount
+        if retired:
+            log.info("Retired %d complaints missing from the source", retired)
 
 
 def run(engine: Engine, file: Path | None = None) -> RunStats:

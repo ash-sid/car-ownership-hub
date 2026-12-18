@@ -101,12 +101,15 @@ def send_recall_alert(
             .where(VehicleRecallMatch.vehicle_id == vehicle.id)
             .order_by(Recall.recall_date.desc().nulls_last(), Recall.id)
         ).all()
-        trigger = next(m for m, _ in rows if m.id == match_id)
+        trigger, trigger_recall = next((m, r) for m, r in rows if m.id == match_id)
         if trigger.notified_at is not None:
             return AlertOutcome.ALREADY_SENT
 
         waiting = [(m, r) for m, r in rows if m.notified_at is None]
-        pending = [(m, r) for m, r in waiting if m.status == "needs_attention"]
+        # A recall the source has withdrawn (retired) is neither news nor a reason to wait.
+        pending = [
+            (m, r) for m, r in waiting if m.status == "needs_attention" and r.retired_at is None
+        ]
         # Told about, or handled by the owner: a twin of one of these isn't news.
         settled = [r for m, r in rows if m.notified_at is not None or m.status != "needs_attention"]
         news = [r for _, r in pending if not any(same_recall(r, s) for s in settled)]
@@ -117,7 +120,7 @@ def send_recall_alert(
             log.info("Sent a recall alert for vehicle %d (%d recalls)", vehicle.id, len(news))
         for match, _ in pending:
             match.notified_at = func.now()
-        if trigger.status != "needs_attention":
+        if trigger.status != "needs_attention" or trigger_recall.retired_at is not None:
             return AlertOutcome.NOT_NEEDED
         sent_trigger = any(r.id == trigger.recall_id for r in news)
     return AlertOutcome.SENT if sent_trigger else AlertOutcome.COVERED
