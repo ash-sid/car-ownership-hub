@@ -1,14 +1,16 @@
 """Job handlers by job type."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from carhub.config import get_settings
 from carhub.pipeline.registry import PIPELINES
-from carhub.services import notifications, reminders, spikes
+from carhub.services import data_quality, notifications, reminders, spikes
 from carhub.services.email import EmailSender
 from carhub.worker.queue import enqueue
 from carhub.worker.runner import Handler, JobContext, PermanentJobError
+from carhub.worker.schedule import stale_after
 
 
 class InvalidJobError(PermanentJobError):
@@ -74,6 +76,14 @@ def notify_service_reminder(ctx: JobContext, sender: EmailSender) -> None:
     reminders.send_service_reminder(ctx.engine, reminder_id, sender)
 
 
+def check_data_quality(ctx: JobContext, sender: EmailSender | None) -> None:
+    """Tell the operator about stale ingests and failed jobs (see ``data_quality``)."""
+    settings = get_settings()
+    # Ingests that aren't scheduled can't be late.
+    expected = stale_after() if settings.scheduled_ingest else {}
+    data_quality.run_check(ctx.engine, datetime.now(UTC), sender, settings.alert_email, expected)
+
+
 def default_handlers(sender: EmailSender | None = None) -> dict[str, Handler]:
     """Handlers for every job type. Without a ``sender``, email jobs aren't run."""
     handlers = {
@@ -84,6 +94,10 @@ def default_handlers(sender: EmailSender | None = None) -> dict[str, Handler]:
         ),
         spikes.DETECT_COMPLAINT_SPIKES: Handler(
             detect_complaint_spikes, lease=timedelta(minutes=10)
+        ),
+        # Without a sender, problems are only logged.
+        data_quality.CHECK_DATA_QUALITY: Handler(
+            lambda ctx: check_data_quality(ctx, sender), lease=timedelta(minutes=10)
         ),
     }
     if sender is not None:

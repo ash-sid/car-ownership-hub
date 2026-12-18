@@ -38,6 +38,7 @@ def match(
             Recall.model_key == Vehicle.model_key,
             Recall.year_from <= Vehicle.model_year,
             Recall.year_to >= Vehicle.model_year,
+            Recall.retired_at.is_(None),
         ),
     )
     if vehicle_ids is not None:
@@ -73,7 +74,8 @@ def recall_counts(session: Session, vehicle_ids: Sequence[int]) -> dict[int, Rec
             func.count(),
             func.count().filter(VehicleRecallMatch.status == "needs_attention"),
         )
-        .where(VehicleRecallMatch.vehicle_id.in_(vehicle_ids))
+        .join(Recall, Recall.id == VehicleRecallMatch.recall_id)
+        .where(VehicleRecallMatch.vehicle_id.in_(vehicle_ids), Recall.retired_at.is_(None))
         .group_by(VehicleRecallMatch.vehicle_id)
     )
     return {vehicle_id: RecallCounts(total, open_) for vehicle_id, total, open_ in rows.all()}

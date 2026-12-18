@@ -124,7 +124,7 @@ def matched_recalls(
     query = (
         select(Recall, VehicleRecallMatch)
         .join(VehicleRecallMatch, VehicleRecallMatch.recall_id == Recall.id)
-        .where(VehicleRecallMatch.vehicle_id == vehicle.id)
+        .where(VehicleRecallMatch.vehicle_id == vehicle.id, Recall.retired_at.is_(None))
         .order_by(Recall.recall_date.desc().nulls_last(), Recall.source, Recall.id)
     )
     if status is not None:
@@ -150,7 +150,11 @@ def update_match(
     row = session.execute(
         select(Recall, VehicleRecallMatch)
         .join(VehicleRecallMatch, VehicleRecallMatch.recall_id == Recall.id)
-        .where(VehicleRecallMatch.vehicle_id == vehicle.id, Recall.id == recall_id)
+        .where(
+            VehicleRecallMatch.vehicle_id == vehicle.id,
+            Recall.id == recall_id,
+            Recall.retired_at.is_(None),
+        )
         .with_for_update(of=VehicleRecallMatch)
     ).one_or_none()
     if row is None:

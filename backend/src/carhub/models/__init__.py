@@ -3,6 +3,7 @@
 from carhub.models.alias import ModelAlias
 from carhub.models.base import Base
 from carhub.models.complaint import Complaint
+from carhub.models.data_quality import DataQualityAlert
 from carhub.models.ingestion import IngestionRun
 from carhub.models.job import Job
 from carhub.models.maintenance import (
@@ -22,6 +23,7 @@ __all__ = [
     "Base",
     "Complaint",
     "ComplaintSpike",
+    "DataQualityAlert",
     "IngestionRun",
     "Job",
     "MaintenanceLog",

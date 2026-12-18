@@ -34,6 +34,7 @@ from carhub.pipeline.files import open_flat_file
 from carhub.pipeline.parsing import SkipCounter, blank_to_none, parse_date, parse_int
 from carhub.pipeline.runs import RunStats, track_run
 from carhub.pipeline.staging import copy_into_staging
+from carhub.services import data_quality
 
 __all__ = ["ComplaintRow", "IngestError", "miles_to_km", "parse", "run"]
 
@@ -226,17 +227,18 @@ WITH upserted AS (
         injured = EXCLUDED.injured,
         deaths = EXCLUDED.deaths,
         description = EXCLUDED.description,
+        retired_at = EXCLUDED.retired_at,
         updated_at = now()
     WHERE (
         c.odi_number, c.make, c.model, c.raw_make_key, c.raw_model_key, c.make_key,
         c.model_key, c.model_year, c.component, c.miles, c.km, c.fail_date,
-        c.received_date, c.crash, c.fire, c.injured, c.deaths, c.description
+        c.received_date, c.crash, c.fire, c.injured, c.deaths, c.description, c.retired_at
     ) IS DISTINCT FROM (
         EXCLUDED.odi_number, EXCLUDED.make, EXCLUDED.model, EXCLUDED.raw_make_key,
         EXCLUDED.raw_model_key, EXCLUDED.make_key, EXCLUDED.model_key, EXCLUDED.model_year,
         EXCLUDED.component, EXCLUDED.miles, EXCLUDED.km, EXCLUDED.fail_date,
         EXCLUDED.received_date, EXCLUDED.crash, EXCLUDED.fire, EXCLUDED.injured,
-        EXCLUDED.deaths, EXCLUDED.description
+        EXCLUDED.deaths, EXCLUDED.description, EXCLUDED.retired_at
     )
     RETURNING (c.xmax = 0) AS inserted
 )
@@ -244,6 +246,14 @@ SELECT
     count(*) FILTER (WHERE inserted) AS inserted,
     count(*) FILTER (WHERE NOT inserted) AS updated
 FROM upserted
+"""
+
+# After a full load, complaints missing from the file are retired (and un-retired by the
+# upsert if they return). An anti-join against staging, so unchanged rows aren't written.
+_RETIRE = """
+UPDATE complaints c SET retired_at = now()
+WHERE c.retired_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM stg_complaints s WHERE s.cmplid = c.cmplid)
 """
 
 
@@ -271,16 +281,34 @@ def _staging_tuple(row: ComplaintRow) -> tuple[object, ...]:
     )
 
 
-def load_complaints(conn: Connection, rows: Iterable[ComplaintRow], stats: RunStats) -> None:
-    """Stage ``rows`` and upsert them into ``complaints`` in the caller's transaction."""
+def load_complaints(
+    conn: Connection,
+    rows: Iterable[ComplaintRow],
+    stats: RunStats,
+    *,
+    full_load: bool = False,
+) -> None:
+    """Stage ``rows`` and upsert them into ``complaints`` in the caller's transaction.
+
+    ``full_load`` says ``rows`` is the whole published file, which turns on the
+    row-count guard.
+    """
     stats.rows_read += copy_into_staging(
         conn, _CREATE_STAGING, "stg_complaints", _STAGING_COLUMNS, rows, _staging_tuple
     )
     if stats.rows_read == 0:
         raise IngestError("The source file contained no usable complaint rows.")
+    if full_load:
+        data_quality.check_row_count(
+            conn, stats.run_id, stats.rows_read, data_quality.COMPLAINTS_MIN_RATIO
+        )
     inserted, updated = conn.execute(text(_UPSERT)).one()
     stats.rows_inserted += inserted
     stats.rows_updated += updated
+    if full_load:
+        retired = conn.execute(text(_RETIRE)).rowcount
+        if retired:
+            log.info("Retired %d complaints missing from the source", retired)
 
 
 def run(engine: Engine, file: Path | None = None) -> RunStats:
@@ -289,7 +317,9 @@ def run(engine: Engine, file: Path | None = None) -> RunStats:
         path = file or download(ZIP_URL, get_settings().data_dir / "nhtsa" / "FLAT_CMPL.zip")
         skipped = SkipCounter()
         with ExitStack() as stack, engine.begin() as conn:
-            load_complaints(conn, parse(open_flat_file(stack, path), skipped), stats)
+            load_complaints(
+                conn, parse(open_flat_file(stack, path), skipped), stats, full_load=file is None
+            )
         stats.rows_skipped = skipped.total
         stats.rows_read += skipped.total
         if skipped.reasons:

@@ -112,7 +112,7 @@ def run(engine: Engine, file: Path | None = None) -> RunStats:
         skipped = SkipCounter()
         with ExitStack() as stack, engine.begin() as conn:
             handles = [open_flat_file(stack, path) for path in paths]
-            load_recalls(conn, SOURCE, _parse_all(handles, skipped), stats)
+            load_recalls(conn, SOURCE, _parse_all(handles, skipped), stats, full_load=file is None)
             # Same transaction: a recall is never visible without its matches, and a
             # match never exists without its alert job.
             notifications.enqueue_recall_alerts(conn, matching.match(conn))

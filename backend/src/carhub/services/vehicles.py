@@ -53,6 +53,7 @@ def recalls_for(session: Session, key: VehicleKey, year: int) -> list[Recall]:
             Recall.model_key == key.model_key,
             Recall.year_from <= year,
             Recall.year_to >= year,
+            Recall.retired_at.is_(None),
         )
         .order_by(Recall.recall_date.desc().nulls_last(), Recall.source, Recall.id)
     )
@@ -74,6 +75,7 @@ def complaint_summary(
         Complaint.make_key == key.make_key,
         Complaint.model_key == key.model_key,
         Complaint.model_year == year,
+        Complaint.retired_at.is_(None),
     )
 
     per_complaint = (

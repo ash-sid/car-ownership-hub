@@ -7,6 +7,7 @@ upsert is what makes reruns safe: unchanged rows are left alone, changed rows ar
 updated, and only genuinely new rows are inserted.
 """
 
+import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
@@ -17,6 +18,9 @@ from carhub.naming import clean_name, name_key
 from carhub.pipeline.errors import IngestError
 from carhub.pipeline.runs import RunStats
 from carhub.pipeline.staging import copy_into_staging
+from carhub.services import data_quality
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,25 +121,49 @@ ON CONFLICT (source, campaign_number, make, model, year_from) DO UPDATE SET
     manufacturer_campaign_number = EXCLUDED.manufacturer_campaign_number,
     units_affected = EXCLUDED.units_affected,
     recall_date = EXCLUDED.recall_date,
+    retired_at = EXCLUDED.retired_at,
     updated_at = now()
 WHERE (
     r.raw_make_key, r.raw_model_key, r.make_key, r.model_key, r.year_to, r.component,
     r.summary, r.consequence, r.remedy, r.manufacturer_campaign_number, r.units_affected,
-    r.recall_date
+    r.recall_date, r.retired_at
 ) IS DISTINCT FROM (
     EXCLUDED.raw_make_key, EXCLUDED.raw_model_key, EXCLUDED.make_key, EXCLUDED.model_key,
     EXCLUDED.year_to, EXCLUDED.component,
     EXCLUDED.summary, EXCLUDED.consequence, EXCLUDED.remedy,
-    EXCLUDED.manufacturer_campaign_number, EXCLUDED.units_affected, EXCLUDED.recall_date
+    EXCLUDED.manufacturer_campaign_number, EXCLUDED.units_affected, EXCLUDED.recall_date,
+    EXCLUDED.retired_at
 )
 RETURNING r.id, (r.xmax = 0) AS inserted
 """
 
+# After a full load, a row of this source that the file no longer has is retired.
+# Rows keep their id, so owners' matches stay; the upsert above clears retired_at if
+# the row comes back. A spelling correction shows up as one retired row and one new one.
+_RETIRE = """
+UPDATE recalls r SET retired_at = now()
+WHERE r.source = :source AND r.retired_at IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM stg_recalls s
+      WHERE s.campaign_number = r.campaign_number AND s.make = r.make
+        AND s.model = r.model AND s.model_year = r.year_from
+  )
+"""
 
-def load_recalls(conn: Connection, source: str, rows: Iterable[RecallRow], stats: RunStats) -> None:
+
+def load_recalls(
+    conn: Connection,
+    source: str,
+    rows: Iterable[RecallRow],
+    stats: RunStats,
+    *,
+    full_load: bool = False,
+) -> None:
     """Stage ``rows`` and upsert them into ``recalls`` for ``source``.
 
     Runs inside the caller's transaction: if anything fails, nothing is written.
+    ``full_load`` says ``rows`` is the whole published file (not a hand-picked window),
+    which turns on the row-count guard.
     Updates ``stats`` with rows read, inserted and updated, and the new recall ids.
     """
     stats.rows_read += copy_into_staging(
@@ -144,6 +172,10 @@ def load_recalls(conn: Connection, source: str, rows: Iterable[RecallRow], stats
 
     if stats.rows_read == 0:
         raise IngestError("The source file contained no usable recall rows.")
+    if full_load:
+        data_quality.check_row_count(
+            conn, stats.run_id, stats.rows_read, data_quality.RECALLS_MIN_RATIO
+        )
 
     for recall_id, inserted in conn.execute(text(_UPSERT), {"source": source}):
         if inserted:
@@ -151,6 +183,11 @@ def load_recalls(conn: Connection, source: str, rows: Iterable[RecallRow], stats
             stats.new_ids.append(recall_id)
         else:
             stats.rows_updated += 1
+
+    if full_load:
+        retired = conn.execute(text(_RETIRE), {"source": source}).rowcount
+        if retired:
+            log.info("Retired %d %s recalls missing from the source", retired, source)
 
 
 def _staging_tuple(row: RecallRow) -> tuple[object, ...]:

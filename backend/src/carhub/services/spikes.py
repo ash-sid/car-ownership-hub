@@ -65,7 +65,7 @@ _DETECT = text(
                CAST(date_trunc('month', c.received_date) AS date) AS month,
                count(DISTINCT coalesce(c.odi_number, c.cmplid)) AS n
         FROM complaints c, params p
-        WHERE c.received_date >= p.since
+        WHERE c.retired_at IS NULL AND c.received_date >= p.since
           AND c.received_date < p.period + make_interval(months => 1)
         GROUP BY 1, 2, 3, 4, 5
     ),
@@ -91,7 +91,8 @@ _DETECT = text(
     SELECT f.make_key, f.model_key, f.model_year, f.system, p.period, f.count,
            f.mean, f.std,
            (SELECT min(c.received_date) FROM complaints c
-            WHERE c.make_key = f.make_key AND c.model_key = f.model_key
+            WHERE c.retired_at IS NULL
+              AND c.make_key = f.make_key AND c.model_key = f.model_key
               AND c.model_year = f.model_year)
                > p.period - make_interval(months => :limited_months)
     FROM flagged f, params p
