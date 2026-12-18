@@ -2,10 +2,11 @@
 
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 import httpx
 
+from carhub.cache import get_cache
 from carhub.config import get_settings
 
 # 17 characters; I, O and Q are never used because they look like 1 and 0.
@@ -20,6 +21,8 @@ _TRANSLITERATION = {
     **dict(zip("STUVWXYZ", range(2, 10), strict=True)),
 }
 _WEIGHTS = (8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2)
+
+VIN_CACHE_SECONDS = 24 * 60 * 60
 
 # vPIC error code meaning "decoded cleanly".
 _CLEAN = "0"
@@ -99,6 +102,17 @@ class VinDecoder:
 
     def decode(self, vin: str) -> DecodedVin:
         vin = normalize_vin(vin)
+        # A VIN's decoding doesn't change, so it is cached for a day. Failures aren't
+        # cached: vPIC may recover, or learn the VIN.
+        cache = get_cache()
+        cached = cache.get_json(f"vin:{vin}")
+        if cached is not None:
+            return DecodedVin(**cached)
+        decoded = self._decode_uncached(vin)
+        cache.set_json(f"vin:{vin}", asdict(decoded), VIN_CACHE_SECONDS)
+        return decoded
+
+    def _decode_uncached(self, vin: str) -> DecodedVin:
         try:
             response = self._client.get(
                 f"/vehicles/DecodeVinValues/{vin}", params={"format": "json"}
