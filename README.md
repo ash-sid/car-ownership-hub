@@ -17,7 +17,8 @@ notices to the original registered owner, so later owners often never hear about
 
 Status: the back end works. It covers the data pipelines, accounts, the garage, recall
 matching, background jobs, recall emails, service reminders and complaint-spike
-warnings. Caching, rate limiting, deployment and a web front end are next.
+warnings, with a Redis cache, rate limits and data checks on top. It can be shared from
+one machine through a Cloudflare Tunnel. A web front end is next.
 
 ## Running locally
 
@@ -69,6 +70,23 @@ To load a file you already downloaded, run it from the host instead:
 cd backend
 uv run python -m carhub.pipeline tc-recalls --file C:\path\to\vrdb_full_monthly.csv
 ```
+
+### Sharing it from your own machine
+
+To let other people try the API, run the stack with the production override and a
+Cloudflare Tunnel. The override binds every published port to localhost and passes the
+visitor's address to the rate limiter, so the tunnel is the only way in from outside.
+Mailpit stays private.
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile quick-tunnel up -d --build
+docker compose -f docker-compose.yml -f docker-compose.prod.yml logs quick-tunnel   # the public address is in here
+```
+
+A quick tunnel needs no account. Its `trycloudflare.com` address is random and changes
+whenever the tunnel restarts. For a fixed address, create a tunnel in your Cloudflare
+account, put its token in `.env` as `TUNNEL_TOKEN`, and use `--profile named-tunnel`
+instead. The address only works while your machine and Docker are running.
 
 ### Tests
 
@@ -340,6 +358,40 @@ the next month doesn't send another email. The email says plainly that owners fi
 complaints with NHTSA, which doesn't verify them, and that this isn't a confirmed
 defect.
 
+### Caching
+
+Lookups are cached in Redis for ten minutes under the canonical make and model keys, so
+`Chevy` and `Chevrolet` share one entry. VIN decodes are cached for a day. A version
+number is part of every lookup's key. Each finished ingest and each spike check raises
+it, so a new recall shows up straight away. The API works without Redis and only gets
+slower.
+
+### Rate limits
+
+Counters in Redis limit each client. Public lookups get 60 requests a minute and VIN
+routes 20, because they call vPIC. Login allows 10 a minute and registration 5 an hour
+per IP address, and the garage and maintenance routes allow 120 a minute per user.
+Going over returns 429 with a `Retry-After` header.
+
+A client is the logged-in user if the request carries a valid token, and its IP address
+otherwise. The address comes from the header named in `TRUSTED_PROXY_HEADER`, which the
+public override sets for Cloudflare. Without that setting every client behind a proxy
+looks like the proxy, so don't expose the API that way. If Redis is down the limits are
+skipped, except on login and registration, which count in memory.
+`RATE_LIMIT_ENABLED=false` turns them off.
+
+### Data checks
+
+A full ingest refuses to load if it has fewer rows than the last good run: under 90%
+for recalls, under 80% for complaints. The run is recorded as failed and the tables
+stay as they were. Rows that disappear from a full download are marked retired. They
+drop out of lookups, spike counts and emails, and a row that comes back is restored.
+Matches already made are kept. A load from `--file` never retires anything.
+
+A daily job emails `ALERT_EMAIL` when an ingest hasn't succeeded within two of its
+intervals or a job has run out of retries. It reports each problem once, and again only
+if the problem clears and returns. Without `ALERT_EMAIL` it writes to the log.
+
 ## Data sources
 
 | Source | What | Licence |
@@ -378,6 +430,7 @@ backend/
   tests/
 docker/           container init scripts
 docker-compose.yml
+docker-compose.prod.yml   localhost-only ports and the Cloudflare Tunnel
 ```
 
 ## License
