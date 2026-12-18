@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from carhub.api.deps import CurrentUser, Today, get_vin_decoder
 from carhub.db import get_session
 from carhub.models import Recall, Vehicle, VehicleRecallMatch
+from carhub.ratelimit import AUTHENTICATED, limit
 from carhub.schemas.garage import (
     MatchedRecallOut,
     MatchStatus,
@@ -31,7 +32,7 @@ from carhub.services.vin import (
     VinNotDecodedError,
 )
 
-router = APIRouter(prefix="/garage", tags=["garage"])
+router = APIRouter(prefix="/garage", tags=["garage"], dependencies=[Depends(limit(AUTHENTICATED))])
 
 DbSession = Annotated[Session, Depends(get_session)]
 NOT_FOUND: dict[int | str, dict[str, Any]] = {

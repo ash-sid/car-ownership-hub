@@ -9,6 +9,7 @@ from carhub.api.deps import CurrentUser, Today
 from carhub.api.routers.garage import NOT_FOUND, OwnedVehicle
 from carhub.db import get_session
 from carhub.models import MaintenanceLog, ServiceInterval
+from carhub.ratelimit import AUTHENTICATED, limit
 from carhub.schemas.maintenance import (
     EstimatedKmOut,
     IntervalIn,
@@ -23,7 +24,9 @@ from carhub.schemas.maintenance import (
 )
 from carhub.services import garage, maintenance
 
-router = APIRouter(prefix="/garage", tags=["maintenance"])
+router = APIRouter(
+    prefix="/garage", tags=["maintenance"], dependencies=[Depends(limit(AUTHENTICATED))]
+)
 
 DbSession = Annotated[Session, Depends(get_session)]
 LOG_NOT_FOUND: dict[int | str, dict[str, Any]] = {
