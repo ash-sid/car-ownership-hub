@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from carhub.api.deps import CurrentUser
 from carhub.db import get_session
+from carhub.ratelimit import LOGIN, REGISTER, limit
 from carhub.schemas.auth import RegisterIn, TokenOut, UserOut
 from carhub.services import auth
 
@@ -17,6 +18,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 @router.post(
     "/register",
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit(REGISTER))],
     responses={409: {"description": "Email already registered"}},
 )
 def register(body: RegisterIn, session: Annotated[Session, Depends(get_session)]) -> UserOut:
@@ -28,7 +30,11 @@ def register(body: RegisterIn, session: Annotated[Session, Depends(get_session)]
     return UserOut.model_validate(user)
 
 
-@router.post("/token", responses={401: {"description": "Wrong email or password"}})
+@router.post(
+    "/token",
+    dependencies=[Depends(limit(LOGIN))],
+    responses={401: {"description": "Wrong email or password"}},
+)
 def token(
     form: Annotated[OAuth2PasswordRequestForm, Depends()],
     session: Annotated[Session, Depends(get_session)],

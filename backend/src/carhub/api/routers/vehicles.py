@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from carhub.api.deps import Today, get_vin_decoder
 from carhub.cache import get_cache
 from carhub.db import get_session
+from carhub.ratelimit import LOOKUP, VIN, limit
 from carhub.schemas.vehicles import (
     ComplaintSpikeOut,
     ComplaintSummaryOut,
@@ -33,7 +34,7 @@ MAX_YEAR = 2100
 LOOKUP_CACHE_SECONDS = 600
 
 
-@router.get("/lookup")
+@router.get("/lookup", dependencies=[Depends(limit(LOOKUP))])
 def lookup(
     session: Annotated[Session, Depends(get_session)],
     make: Annotated[str, Query(min_length=1, max_length=100, examples=["Honda"])],
@@ -120,7 +121,7 @@ def _decoded_out(session: Session, decoded: DecodedVin) -> DecodedVinOut:
     )
 
 
-@router.get("/vin/{vin}", responses=VIN_RESPONSES)
+@router.get("/vin/{vin}", responses=VIN_RESPONSES, dependencies=[Depends(limit(VIN))])
 def decode_vin(vin: VinPath, session: DbSession, decoder: Decoder) -> DecodedVinOut:
     """Decode a VIN with NHTSA's vPIC service.
 
@@ -131,7 +132,7 @@ def decode_vin(vin: VinPath, session: DbSession, decoder: Decoder) -> DecodedVin
     return _decoded_out(session, _decode(decoder, vin))
 
 
-@router.get("/vin/{vin}/recalls", responses=VIN_RESPONSES)
+@router.get("/vin/{vin}/recalls", responses=VIN_RESPONSES, dependencies=[Depends(limit(VIN))])
 def vin_recalls(vin: VinPath, session: DbSession, decoder: Decoder) -> VinRecallsOut:
     """Recalls that may apply to the vehicle with this VIN. No account needed.
 
