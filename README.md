@@ -15,10 +15,35 @@ affects them. Built on public data from NHTSA (United States) and Transport Cana
 It's for people who buy used cars or own a car second-hand. Manufacturers send recall
 notices to the original registered owner, so later owners often never hear about them.
 
-Status: the back end works. It covers the data pipelines, accounts, the garage, recall
-matching, background jobs, recall emails, service reminders and complaint-spike
-warnings, with a Redis cache, rate limits and data checks on top. It can be shared from
-one machine through a Cloudflare Tunnel. A web front end is next.
+Status: the back end is finished and tested end to end. It covers the data pipelines,
+accounts, the garage, recall matching, background jobs, recall emails, service
+reminders and complaint-spike warnings, with a Redis cache, rate limits and data checks
+on top. It can be shared from one machine through a Cloudflare Tunnel. A web front end
+is next.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    NHTSA[NHTSA files] --> P
+    TC[Transport Canada CSV] --> P
+    VPIC[vPIC VIN decoder] --> API
+    subgraph Worker process
+        S[Scheduler] --> Q[(jobs table)]
+        Q --> W[Worker]
+        W --> P[Ingest pipelines]
+    end
+    P -->|COPY, upsert, match| DB[(PostgreSQL)]
+    W -->|alerts and reminders| M[Email via SMTP]
+    API[FastAPI] <--> DB
+    API <--> R[(Redis: cache and rate limits)]
+    API -->|queues jobs| Q
+    FE[Front end, planned] --> API
+```
+
+The API and the worker are separate processes that share one Postgres database. The
+database also holds the job queue, so a match and the job that emails it are created in
+the same transaction. Redis is optional: without it the API only gets slower.
 
 ## Running locally
 
@@ -90,7 +115,9 @@ instead. The address only works while your machine and Docker are running.
 
 ### Tests
 
-Tests run against the `carhub_test` database, which Compose creates on first start.
+Tests run against the `carhub_test` database, which Compose creates on first start,
+and a Redis database that each test flushes. CI runs the same suite against real
+Postgres, Redis and Mailpit containers.
 
 ```powershell
 cd backend
@@ -99,6 +126,13 @@ uv run pytest
 uv run ruff check .
 uv run mypy
 ```
+
+Most tests cover one layer: parsers, pipelines, the queue, services or one API route.
+`tests/integration` runs the whole path with only vPIC and the SMTP server faked. It
+ingests both publishers' files, saves cars through the API, lets a worker send the
+mail, then replays the ingests and the jobs and checks that each owner still received
+each email once. Setting `MAILPIT_URL` adds a test that sends through a real SMTP
+server.
 
 ## Using the API
 
@@ -391,6 +425,32 @@ Matches already made are kept. A load from `--file` never retires anything.
 A daily job emails `ALERT_EMAIL` when an ingest hasn't succeeded within two of its
 intervals or a job has run out of retries. It reports each problem once, and again only
 if the problem clears and returns. Without `ALERT_EMAIL` it writes to the log.
+
+## What broke and how I fixed it
+
+- A published field size was wrong. One Transport Canada manufacturer recall number
+  was longer than 64 characters and failed a load. Source strings are now `text`, not
+  `varchar(n)`.
+- A download URL vanished. NHTSA's single recalls zip returned 404. The pipeline now
+  reads the pre-2010 and post-2010 files.
+- Duplicate lines broke the upsert. Both sources repeat a recall once per vehicle
+  category or recalled component, and Postgres refuses an upsert that touches a row
+  twice. Lines are grouped by the natural key before the insert.
+- The complaints layout kept changing. See the schema drift notes below.
+- The same model had different names. `F-150` against `F150`, Mercedes classes
+  against trims, the Outlander Sport against the RVR. Names are reduced to keys and
+  mapped through an alias list.
+- The same recall appeared twice. Honda filed one steering recall as `HN49` in
+  Canada and as `C2N, P2O` in the US, so the manufacturer's code can't be the only
+  link. Records are paired by code or by date and system, and each is shown with its
+  twin.
+- Rows that sources deleted lived on. NHTSA's file dropped about 5,500 complaints
+  between loads, and upserts never remove anything. Rows missing from a full load are
+  now marked retired and ignored by every read.
+- A cache must not take the API down. Redis errors are swallowed and treated as a
+  cache miss. For login, the first idea was to refuse requests when Redis is down, which
+  would lock everyone out whenever Redis blipped. It now counts attempts in memory
+  instead.
 
 ## Data sources
 
