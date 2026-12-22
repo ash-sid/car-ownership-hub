@@ -1,15 +1,16 @@
 import "server-only";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { ApiError } from "./api";
 import { API_URL, TOKEN_COOKIE } from "./config";
+import { clientHeaders } from "./proxy";
 
 /** Call the API from a server component, as the signed-in user if there is one. */
-export async function serverApi<T>(path: string, headers: Record<string, string> = {}): Promise<T> {
+export async function serverApi<T>(path: string, extra: Record<string, string> = {}): Promise<T> {
   const token = (await cookies()).get(TOKEN_COOKIE)?.value;
   let res: Response;
   try {
     res = await fetch(`${API_URL}/${path}`, {
-      headers: { ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      headers: { ...extra, ...clientHeaders(await headers()), ...(token ? { authorization: `Bearer ${token}` } : {}) },
       cache: "no-store",
     });
   } catch {

@@ -73,3 +73,15 @@ describe("requestToken", () => {
     expect(r).toMatchObject({ ok: false, status: 429, headers: { "retry-after": "30" } });
   });
 });
+
+import { clientHeaders } from "@/lib/proxy";
+
+describe("clientHeaders", () => {
+  it("keeps only the visitor's address headers", () => {
+    const h = new Headers({ "cf-connecting-ip": "203.0.113.9", "x-forwarded-for": "203.0.113.9", cookie: "secret=1", host: "x" });
+    expect(clientHeaders(h)).toEqual({ "cf-connecting-ip": "203.0.113.9", "x-forwarded-for": "203.0.113.9" });
+  });
+  it("returns nothing when there are none", () => {
+    expect(clientHeaders(new Headers())).toEqual({});
+  });
+});

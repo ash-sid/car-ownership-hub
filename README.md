@@ -15,11 +15,13 @@ affects them. Built on public data from NHTSA (United States) and Transport Cana
 It's for people who buy used cars or own a car second-hand. Manufacturers send recall
 notices to the original registered owner, so later owners often never hear about them.
 
-Status: the back end is finished and tested end to end. It covers the data pipelines,
-accounts, the garage, recall matching, background jobs, recall emails, service
-reminders and complaint-spike warnings, with a Redis cache, rate limits and data checks
-on top. It can be shared from one machine through a Cloudflare Tunnel. A web front end
-is next.
+Status: working end to end. A web front end lets anyone look up a car without an account,
+and an account adds a garage with recall tracking, service reminders and email settings.
+Behind it are the data pipelines, background jobs, recall emails, complaint-spike warnings,
+a Redis cache, rate limits and data checks. It can be shared from one machine through a
+Cloudflare Tunnel.
+
+![The home page](docs/images/home.png)
 
 ## Architecture
 
@@ -38,7 +40,8 @@ flowchart LR
     API[FastAPI] <--> DB
     API <--> R[(Redis: cache and rate limits)]
     API -->|queues jobs| Q
-    FE[Front end, planned] --> API
+    FE[Next.js front end] -->|same-origin /api proxy| API
+    B[Browser] --> FE
 ```
 
 The API and the worker are separate processes that share one Postgres database. The
@@ -55,8 +58,38 @@ Copy-Item .env.example .env   # then set POSTGRES_PASSWORD (also in the URLs) an
 docker compose up -d --build
 ```
 
+- Web app: http://localhost:3000
 - API: http://localhost:8000 (interactive docs at http://localhost:8000/docs)
 - Mailpit (captured email, including recall alerts): http://localhost:8025
+
+### The web app
+
+The site in `web/` is a Next.js app (App Router, TypeScript, Tailwind CSS). Without an
+account you can look a car up by VIN or by make, model and year and read its recalls,
+complaint totals and recent complaint spikes. With an account you can save cars to a
+garage, mark each recall as needing attention, fixed or not applicable, track services and
+odometer readings, and choose which emails you get.
+
+![Recall and complaint results for a car](docs/images/results.png)
+
+The browser only talks to the Next.js server, which forwards `/api/*` to the API. The
+login token lives in an httpOnly cookie that page scripts can't read, so the API needs no
+CORS settings and the tunnel needs one address. The server also passes on the visitor's
+address header, so rate limits stay per visitor. Signed-out visits to `/garage` and
+`/settings` go to the login page and return afterwards.
+
+![Tracked services and their status](docs/images/maintenance.png)
+
+To work on it with hot reload, run the rest of the stack in Docker and the app on the
+host:
+
+```powershell
+docker compose up -d postgres redis mailpit api worker
+cd web
+npm install
+$env:API_URL = "http://localhost:8000"
+npm run dev
+```
 
 ### Loading data
 
@@ -108,7 +141,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile quick-
 docker compose -f docker-compose.yml -f docker-compose.prod.yml logs quick-tunnel   # the public address is in here
 ```
 
-A quick tunnel needs no account. Its `trycloudflare.com` address is random and changes
+The tunnel points at the web app, which passes `/api/*` on to the API. A quick tunnel needs no account. Its `trycloudflare.com` address is random and changes
 whenever the tunnel restarts. For a fixed address, create a tunnel in your Cloudflare
 account, put its token in `.env` as `TUNNEL_TOKEN`, and use `--profile named-tunnel`
 instead. The address only works while your machine and Docker are running.
@@ -125,6 +158,18 @@ uv sync
 uv run pytest
 uv run ruff check .
 uv run mypy
+```
+
+The front end has unit and component tests (Vitest) and browser tests (Playwright). The
+browser tests run against the Compose stack, and the override below turns rate limits off
+because they register many accounts:
+
+```powershell
+docker compose -f docker-compose.yml -f web/e2e/compose.e2e.yml up -d --build
+cd web
+npm test
+npx playwright install chromium   # once
+npm run e2e
 ```
 
 Most tests cover one layer: parsers, pipelines, the queue, services or one API route.
@@ -504,6 +549,11 @@ backend/
     worker/       job queue, scheduler and worker (python -m carhub.worker)
   alembic/        database migrations
   tests/
+web/               Next.js front end
+    app/          pages and the /api proxy
+    components/   UI pieces
+    lib/          API client, proxy and helpers
+    e2e/          Playwright tests
 docker/           container init scripts
 docker-compose.yml
 docker-compose.prod.yml   localhost-only ports and the Cloudflare Tunnel
