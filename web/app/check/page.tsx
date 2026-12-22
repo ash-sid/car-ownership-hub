@@ -1,4 +1,7 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
+import { TOKEN_COOKIE } from "@/lib/config";
+import { SaveButton } from "@/components/SaveButton";
 import { ApiError } from "@/lib/api";
 import { serverApi } from "@/lib/server-api";
 import { normalizeVin } from "@/lib/vin";
@@ -70,8 +73,9 @@ async function load(q: Awaited<Params>): Promise<View> {
 
 export default async function Check({ searchParams }: { searchParams: Params }) {
   const view = await load(await searchParams);
+  const signedIn = (await cookies()).has(TOKEN_COOKIE);
   return (
-    <Shell>{"error" in view ? <ErrorMessage error={view.error} /> : <Results {...view} />}</Shell>
+    <Shell>{"error" in view ? <ErrorMessage error={view.error} /> : <Results {...view} signedIn={signedIn} />}</Shell>
   );
 }
 
@@ -94,8 +98,9 @@ function Results(props: {
   notice?: VinRecalls["notice"];
   warnings: string[];
   save: Record<string, string | number>;
+  signedIn: boolean;
 }) {
-  const { name, sub, recalls, lookup, notice, warnings, save } = props;
+  const { signedIn, name, sub, recalls, lookup, notice, warnings, save } = props;
   const signup = `/signup?${new URLSearchParams({ next: `/check?${new URLSearchParams(Object.entries(save).map(([k, v]) => [k, String(v)]))}`, save: "1" })}`;
   return (
     <div className="mt-2 space-y-10">
@@ -133,10 +138,14 @@ function Results(props: {
           Save it to your garage and we will email you when a new recall or a spike in complaints
           affects it. You can also track maintenance and get service reminders.
         </p>
-        <Link href={signup}
-          className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-accent px-5 font-semibold text-accent-ink hover:opacity-90">
-          Create a free account
-        </Link>
+{signedIn ? (
+          <SaveButton save={save} />
+        ) : (
+          <Link href={signup}
+            className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-accent px-5 font-semibold text-accent-ink hover:opacity-90">
+            Create a free account
+          </Link>
+        )}
       </section>
     </div>
   );
