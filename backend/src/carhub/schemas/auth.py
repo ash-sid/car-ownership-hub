@@ -20,6 +20,24 @@ class UserOut(BaseModel):
     created_at: datetime
 
 
+class EmailPreferences(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    emails_enabled: bool
+    email_recalls: bool
+    email_reminders: bool
+    email_spikes: bool
+
+
+class EmailPreferencesPatch(BaseModel):
+    """Only the fields sent are changed."""
+
+    emails_enabled: bool | None = None
+    email_recalls: bool | None = None
+    email_reminders: bool | None = None
+    email_spikes: bool | None = None
+
+
 class TokenOut(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"  # noqa: S105 - OAuth2 token type, not a secret

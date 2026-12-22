@@ -164,3 +164,22 @@ def test_a_second_worker_process_finds_the_queue_empty_after_the_first(
     assert second.run_once() is False
     assert session.scalar(select(func.count()).select_from(Complaint)) == 0
     assert [j.status for j in session.scalars(select(Job))] == ["done"]
+
+
+def test_switching_a_kind_off_silences_it_and_back_on_catches_up(
+    api: TestClient, owner: Headers, engine: Engine
+) -> None:
+    api.post("/garage/vehicles", json={"vin": RAV4_VIN}, headers=owner)
+    api.patch("/auth/me/email-preferences", json={"email_recalls": False}, headers=owner)
+    nhtsa_recalls.run(engine, FIXTURES / "nhtsa_recalls_sample.txt")
+    sender = FakeSender()
+
+    drain(engine, sender)
+    assert sender.sent == []
+
+    api.patch("/auth/me/email-preferences", json={"email_recalls": True}, headers=owner)
+    for _ in range(2):
+        requeue_all(engine)
+        drain(engine, sender)
+
+    assert subjects(sender) == ["Recall for your 2021 TOYOTA RAV4: STEERING"]

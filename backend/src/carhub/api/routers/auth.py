@@ -9,7 +9,13 @@ from sqlalchemy.orm import Session
 from carhub.api.deps import CurrentUser
 from carhub.db import get_session
 from carhub.ratelimit import LOGIN, REGISTER, limit
-from carhub.schemas.auth import RegisterIn, TokenOut, UserOut
+from carhub.schemas.auth import (
+    EmailPreferences,
+    EmailPreferencesPatch,
+    RegisterIn,
+    TokenOut,
+    UserOut,
+)
 from carhub.services import auth
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -55,3 +61,20 @@ def token(
 def me(user: CurrentUser) -> UserOut:
     """The logged-in account."""
     return UserOut.model_validate(user)
+
+
+@router.get("/me/email-preferences")
+def get_email_preferences(user: CurrentUser) -> EmailPreferences:
+    """Which emails this account receives. All are on until changed."""
+    return EmailPreferences.model_validate(user)
+
+
+@router.patch("/me/email-preferences")
+def patch_email_preferences(
+    body: EmailPreferencesPatch,
+    user: CurrentUser,
+    session: Annotated[Session, Depends(get_session)],
+) -> EmailPreferences:
+    """Change some of the switches. ``emails_enabled`` turns every kind off at once."""
+    changes = body.model_dump(exclude_none=True)
+    return EmailPreferences.model_validate(auth.update_email_preferences(session, user, changes))

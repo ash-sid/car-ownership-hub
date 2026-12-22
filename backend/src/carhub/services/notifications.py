@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from carhub.models import Recall, User, Vehicle, VehicleRecallMatch
 from carhub.services import recall_notice
+from carhub.services.auth import wants_email
 from carhub.services.email import EmailSender
 from carhub.services.recall_pairing import group_same, same_recall
 from carhub.worker.queue import NewJob, enqueue_many
@@ -55,6 +56,7 @@ class AlertOutcome(StrEnum):
     COVERED = "covered"  # another job's email already included it, or its twin
     NOT_NEEDED = "not_needed"  # the owner already marked it fixed or not applicable
     GONE = "gone"  # the vehicle (and so the match) was deleted
+    MUTED = "muted"  # the owner switched this kind of email off
 
 
 def enqueue_recall_alerts(
@@ -104,6 +106,11 @@ def send_recall_alert(
         trigger, trigger_recall = next((m, r) for m, r in rows if m.id == match_id)
         if trigger.notified_at is not None:
             return AlertOutcome.ALREADY_SENT
+        user = session.get_one(User, vehicle.user_id)
+        if not wants_email(user, "recalls"):
+            # Left un-notified on purpose: the next recall email after the owner
+            # switches this back on lists what is still waiting.
+            return AlertOutcome.MUTED
 
         waiting = [(m, r) for m, r in rows if m.notified_at is None]
         # A recall the source has withdrawn (retired) is neither news nor a reason to wait.
@@ -115,7 +122,6 @@ def send_recall_alert(
         news = [r for _, r in pending if not any(same_recall(r, s) for s in settled)]
 
         if news:
-            user = session.get_one(User, vehicle.user_id)
             sender.send(build_recall_email(user, vehicle, group_same(news), reason))
             log.info("Sent a recall alert for vehicle %d (%d recalls)", vehicle.id, len(news))
         for match, _ in pending:

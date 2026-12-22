@@ -6,6 +6,7 @@ No cryptography is implemented here.
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 import jwt
 from pwdlib import PasswordHash
@@ -115,3 +116,19 @@ def user_id_from_token(token: str) -> int:
         return int(claims["sub"])
     except (jwt.InvalidTokenError, ValueError) as exc:
         raise InvalidTokenError(str(exc)) from exc
+
+
+EmailKind = Literal["recalls", "reminders", "spikes"]
+
+
+def wants_email(user: User, kind: EmailKind) -> bool:
+    """Whether ``user`` has this kind of email switched on (the master switch wins)."""
+    return user.emails_enabled and bool(getattr(user, f"email_{kind}"))
+
+
+def update_email_preferences(session: Session, user: User, changes: dict[str, bool]) -> User:
+    """Apply the preferences that were sent and commit."""
+    for name, value in changes.items():
+        setattr(user, name, value)
+    session.commit()
+    return user
