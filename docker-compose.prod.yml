@@ -3,12 +3,14 @@
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile quick-tunnel up -d
 #
 # Every published port is bound to this machine only; the one way in from outside is a
-# Cloudflare Tunnel, which connects out to Cloudflare and forwards requests to the API.
+# Cloudflare Tunnel, which connects out to Cloudflare and forwards requests to the web
+# front end. The front end passes /api/* on to the API, so there is one public address.
 # Mailpit (the inbox for alert emails) is never published.
 #
 # Profiles: quick-tunnel gives a random https://<words>.trycloudflare.com address that
 # changes every time the tunnel restarts. named-tunnel serves a fixed address you set
-# up in your Cloudflare account; put its token in .env as TUNNEL_TOKEN.
+# up in your Cloudflare account; put its token in .env as TUNNEL_TOKEN and set the
+# tunnel's service URL to http://web:3000 in the Cloudflare dashboard.
 
 services:
   postgres:
@@ -35,6 +37,11 @@ services:
       # Cloudflare passes the visitor's address in this header; rate limits use it.
       TRUSTED_PROXY_HEADER: CF-Connecting-IP
 
+  web:
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+
   worker:
     restart: unless-stopped
 
@@ -42,10 +49,10 @@ services:
     profiles: [quick-tunnel]
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
-    command: tunnel --no-autoupdate --url http://api:8000
+    command: tunnel --no-autoupdate --url http://web:3000
     depends_on:
-      api:
-        condition: service_healthy
+      web:
+        condition: service_started
 
   named-tunnel:
     profiles: [named-tunnel]
@@ -53,5 +60,5 @@ services:
     restart: unless-stopped
     command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN:-}
     depends_on:
-      api:
-        condition: service_healthy
+      web:
+        condition: service_started

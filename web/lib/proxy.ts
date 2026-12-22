@@ -4,8 +4,19 @@ import { API_URL } from "./config";
  * through /api/session so the token never reaches page scripts. */
 const ALLOWED = ["auth/register", "auth/me", "garage", "vehicles", "health"];
 
-const FORWARD_REQUEST_HEADERS = ["content-type", "accept", "cf-connecting-ip", "x-forwarded-for"];
+const CLIENT_ADDRESS_HEADERS = ["cf-connecting-ip", "x-forwarded-for"];
+const FORWARD_REQUEST_HEADERS = ["content-type", "accept", ...CLIENT_ADDRESS_HEADERS];
 const FORWARD_RESPONSE_HEADERS = ["content-type", "retry-after"];
+
+/** The headers that tell the API which visitor a request is for (its rate limits use them). */
+export function clientHeaders(source: Headers): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of CLIENT_ADDRESS_HEADERS) {
+    const value = source.get(name);
+    if (value) out[name] = value;
+  }
+  return out;
+}
 
 export function isAllowedPath(path: string): boolean {
   return ALLOWED.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
