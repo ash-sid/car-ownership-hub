@@ -1,5 +1,6 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { ApiError } from "./api";
 import { API_URL, TOKEN_COOKIE } from "./config";
 import { clientHeaders } from "./proxy";
@@ -16,6 +17,9 @@ export async function serverApi<T>(path: string, extra: Record<string, string> =
   } catch {
     throw new ApiError(503, "The service is unavailable. Try again shortly.");
   }
+  // The API no longer accepts this login (expired, or the server secret changed):
+  // start over at the login page instead of showing an error.
+  if (res.status === 401 && token) redirect("/login?expired=1");
   const data: unknown = await res.json().catch(() => null);
   if (!res.ok) {
     const retry = Number(res.headers.get("retry-after"));
