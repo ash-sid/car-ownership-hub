@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from carhub.models import ServiceInterval, ServiceReminder, User, Vehicle
 from carhub.services import maintenance
+from carhub.services.auth import wants_email
 from carhub.services.email import EmailSender
 from carhub.services.maintenance import IntervalState, IntervalStatus
 from carhub.services.notifications import NOTIFY_MAX_ATTEMPTS, AlertOutcome, vehicle_name
@@ -110,6 +111,12 @@ def send_service_reminder(
             s.interval.id: s
             for s in maintenance.maintenance_status(session, vehicle, today).intervals
         }
+        user = session.get_one(User, vehicle.user_id)
+        if not wants_email(user, "reminders"):
+            # A reminder can't be queued again for the same cycle, so it is dropped.
+            for reminder in waiting:
+                reminder.notified_at = func.now()
+            return AlertOutcome.MUTED
         still_due = [
             r
             for r in waiting
@@ -119,7 +126,6 @@ def send_service_reminder(
             and state.due.status in _DUE
         ]
         if still_due:
-            user = session.get_one(User, vehicle.user_id)
             items = [states[r.interval_id] for r in still_due]
             sender.send(build_reminder_email(user, vehicle, items))
             log.info("Sent a service reminder for vehicle %d (%d services)", vehicle.id, len(items))

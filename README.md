@@ -184,6 +184,22 @@ The recall list can be filtered with `?status=needs_attention`. It also returns 
 `notice` explaining what the data can't show, with links to official VIN checks. Each
 recall has an `official_url` pointing at its NHTSA or Transport Canada page.
 
+### Email preferences
+
+Every account gets recall alerts, service reminders and complaint-spike warnings. Four
+switches control them, all on by default: `emails_enabled` (everything), `email_recalls`,
+`email_reminders` and `email_spikes`. The master switch wins over the other three.
+
+```powershell
+Invoke-RestMethod http://localhost:8000/auth/me/email-preferences -Headers $h
+Invoke-RestMethod -Method Patch http://localhost:8000/auth/me/email-preferences -Headers $h `
+  -ContentType "application/json" -Body '{"email_spikes": false}'
+```
+
+A recall that arrives while recall emails are off isn't lost. It stays unsent, and the
+next recall email after you switch them back on lists everything still open. Reminders
+and spike warnings that come due while their switch is off are skipped.
+
 ### Maintenance
 
 Log services and set how often each is due, by km, by months, or both (whichever comes

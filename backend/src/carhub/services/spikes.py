@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from carhub.cache import get_cache
 from carhub.models import ComplaintSpike, User, Vehicle, VehicleSpikeAlert
+from carhub.services.auth import wants_email
 from carhub.services.email import EmailSender
 from carhub.services.maintenance import add_months
 from carhub.services.notifications import NOTIFY_MAX_ATTEMPTS, AlertOutcome, vehicle_name
@@ -244,6 +245,10 @@ def send_spike_alert(engine: Engine, alert_id: int, sender: EmailSender) -> Aler
             .order_by(ComplaintSpike.period, ComplaintSpike.count.desc(), ComplaintSpike.id)
         ).all()
         user = session.get_one(User, vehicle.user_id)
+        if not wants_email(user, "spikes"):
+            for alert, _ in waiting:
+                alert.notified_at = func.now()
+            return AlertOutcome.MUTED
         sender.send(build_spike_email(user, vehicle, [spike for _, spike in waiting]))
         log.info("Sent a spike alert for vehicle %d (%d spikes)", vehicle.id, len(waiting))
         for alert, _ in waiting:
