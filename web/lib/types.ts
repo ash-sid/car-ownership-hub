@@ -99,3 +99,43 @@ export interface EmailPreferences {
 
 export const vehicleName = (v: Pick<Vehicle, "make" | "model" | "model_year">) =>
   `${v.model_year} ${v.make} ${v.model}`;
+
+export interface ServiceType {
+  value: string;
+  label: string;
+}
+
+export type IntervalStatus = "ok" | "due_soon" | "overdue" | "no_history";
+
+export interface IntervalState {
+  id: number;
+  service_type: string;
+  label: string | null;
+  every_km: number | null;
+  every_months: number | null;
+  last_done_on: string | null;
+  last_done_km: number | null;
+  due_on: string | null;
+  due_km: number | null;
+  status: IntervalStatus;
+}
+
+export interface Maintenance {
+  estimated_km: { km: number; as_of: string; km_per_day: number | null } | null;
+  intervals: IntervalState[];
+}
+
+export interface ServiceLog {
+  id: number;
+  service_type: string;
+  label: string | null;
+  serviced_on: string;
+  km: number | null;
+  notes: string | null;
+}
+
+export interface OdometerReading {
+  id: number;
+  km: number;
+  read_on: string;
+}
