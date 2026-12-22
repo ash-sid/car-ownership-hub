@@ -1,0 +1,6 @@
+# Compose override for end-to-end runs: the tests register many accounts, which the
+# per-address signup limit would block.
+services:
+  api:
+    environment:
+      RATE_LIMIT_ENABLED: "false"
