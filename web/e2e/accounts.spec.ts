@@ -19,7 +19,7 @@ test("a signed-out visitor is sent to sign in and returned afterwards", async ({
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).last().click();
   await expect(page).toHaveURL(/\/garage$/);
-  await expect(page.getByText(address)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your garage" })).toBeVisible();
 });
 
 test("saving a car from a result goes through sign-up and adds it", async ({ page }) => {
