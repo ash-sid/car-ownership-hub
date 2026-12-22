@@ -1,0 +1,64 @@
+import { API_URL } from "./config";
+
+/** API areas the browser may reach. `auth/token` is deliberately absent: logging in goes
+ * through /api/session so the token never reaches page scripts. */
+const ALLOWED = ["auth/register", "auth/me", "garage", "vehicles", "health"];
+
+const FORWARD_REQUEST_HEADERS = ["content-type", "accept", "cf-connecting-ip", "x-forwarded-for"];
+const FORWARD_RESPONSE_HEADERS = ["content-type", "retry-after"];
+
+export function isAllowedPath(path: string): boolean {
+  return ALLOWED.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+}
+
+export interface ProxyResult {
+  response: Response;
+  /** The API rejected the token: the caller should delete the cookie. */
+  clearCookie: boolean;
+}
+
+/** Forward one request to the API, adding the bearer token when there is one. */
+export async function forwardToApi(
+  request: Request,
+  segments: string[],
+  token: string | undefined,
+  fetchFn: typeof fetch = fetch,
+): Promise<ProxyResult> {
+  const path = segments.join("/");
+  if (!isAllowedPath(path)) {
+    return { response: Response.json({ detail: "Not found." }, { status: 404 }), clearCookie: false };
+  }
+  const search = new URL(request.url).search;
+  const headers = new Headers();
+  for (const name of FORWARD_REQUEST_HEADERS) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  if (token) headers.set("authorization", `Bearer ${token}`);
+
+  const hasBody = !["GET", "HEAD"].includes(request.method);
+  let upstream: Response;
+  try {
+    upstream = await fetchFn(`${API_URL}/${path}${search}`, {
+      method: request.method,
+      headers,
+      body: hasBody ? await request.text() : undefined,
+      cache: "no-store",
+    });
+  } catch {
+    return {
+      response: Response.json({ detail: "The service is unavailable. Try again shortly." }, { status: 503 }),
+      clearCookie: false,
+    };
+  }
+
+  const out = new Headers();
+  for (const [name, value] of upstream.headers) {
+    if (FORWARD_RESPONSE_HEADERS.includes(name) || name.startsWith("x-ratelimit-")) out.set(name, value);
+  }
+  const response = new Response(upstream.status === 204 ? null : await upstream.arrayBuffer(), {
+    status: upstream.status,
+    headers: out,
+  });
+  return { response, clearCookie: upstream.status === 401 && Boolean(token) };
+}
