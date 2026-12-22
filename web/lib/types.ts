@@ -64,3 +64,38 @@ export interface VinRecalls {
   recalls: Recall[];
   notice: RecallNotice;
 }
+
+export interface Vehicle {
+  id: number;
+  vin: string | null;
+  make: string;
+  model: string;
+  model_year: number;
+  nickname: string | null;
+  recall_count: number;
+  recalls_needing_attention: number;
+}
+
+export type MatchStatus = "needs_attention" | "fixed" | "not_applicable";
+
+export interface MatchedRecall extends Recall {
+  status: MatchStatus;
+  note: string | null;
+  also_published_as: { id: number; source: "NHTSA" | "TC"; campaign_number: string }[];
+}
+
+export interface VehicleRecalls {
+  vehicle_id: number;
+  recalls: MatchedRecall[];
+  notice: RecallNotice;
+}
+
+export interface EmailPreferences {
+  emails_enabled: boolean;
+  email_recalls: boolean;
+  email_reminders: boolean;
+  email_spikes: boolean;
+}
+
+export const vehicleName = (v: Pick<Vehicle, "make" | "model" | "model_year">) =>
+  `${v.model_year} ${v.make} ${v.model}`;
