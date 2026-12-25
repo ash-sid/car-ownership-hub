@@ -161,11 +161,13 @@ uv run mypy
 ```
 
 The front end has unit and component tests (Vitest) and browser tests (Playwright). The
-browser tests run against the Compose stack, and the override below turns rate limits off
-because they register many accounts:
+browser tests run against the Compose stack with an override that swaps in a small stand-in
+for NHTSA's VIN decoder, turns rate limits off because the tests register many accounts, and
+needs two seeded Accord recalls. CI runs the same steps on every pull request:
 
 ```powershell
-docker compose -f docker-compose.yml -f web/e2e/compose.e2e.yml up -d --build
+docker compose -f docker-compose.yml -f web/e2e/compose.e2e.yml up -d --build --wait postgres redis api web vpic
+sh web/e2e/stack/seed.sh
 cd web
 npm test
 npx playwright install chromium   # once
