@@ -195,9 +195,7 @@ def job_state(session: Session, job_id: int) -> tuple[str, int]:
     return job.status, job.attempts
 
 
-def test_a_recently_failed_email_job_gets_another_round(
-    engine: Engine, session: Session
-) -> None:
+def test_a_recently_failed_email_job_gets_another_round(engine: Engine, session: Session) -> None:
     jobs = [
         fail_notification(engine, job_type=t, key=t)
         for t in ("notify_recall", "notify_service_reminder", "notify_complaint_spike")

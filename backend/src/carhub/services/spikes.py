@@ -143,19 +143,16 @@ def detect_spikes(conn: Connection, period: date) -> list[int]:
     Rerunning with nothing new changes nothing. Returns the ids of new spikes only, so
     a refreshed one never sends a second alert.
     """
-    rows = (
-        conn.execute(
-            _DETECT,
-            {
-                "period": period,
-                "baseline": BASELINE_MONTHS,
-                "min_count": MIN_SPIKE_COUNT,
-                "sigmas": SIGMAS,
-                "limited_months": LIMITED_HISTORY_MONTHS,
-            },
-        )
-        .all()
-    )
+    rows = conn.execute(
+        _DETECT,
+        {
+            "period": period,
+            "baseline": BASELINE_MONTHS,
+            "min_count": MIN_SPIKE_COUNT,
+            "sigmas": SIGMAS,
+            "limited_months": LIMITED_HISTORY_MONTHS,
+        },
+    ).all()
     return [row.id for row in rows if row.inserted]
 
 

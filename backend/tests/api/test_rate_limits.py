@@ -173,7 +173,9 @@ def test_health_is_not_limited(client: TestClient) -> None:
 
 def test_sign_in_and_sign_up_ignore_the_bearer_token() -> None:
     by_ip = Rule("by-ip", requests=3, window_seconds=60, by_ip=True)
-    tokens = [{"Authorization": f"Bearer {auth.create_access_token(i).token}"} for i in (1, 2, 3, 4)]
+    tokens = [
+        {"Authorization": f"Bearer {auth.create_access_token(i).token}"} for i in (1, 2, 3, 4)
+    ]
     with TestClient(_tiny_app(by_ip)) as client:
         # Four different users, one address: the fourth is stopped.
         assert [client.get("/ping", headers=h).status_code for h in tokens] == [200, 200, 200, 429]
