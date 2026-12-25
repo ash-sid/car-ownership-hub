@@ -90,7 +90,7 @@ def test_log_service_defaults_to_today_and_rejects_future(
     )
     response = api.post(
         f"{car}/services",
-        json={"service_type": "battery", "serviced_on": "2026-12-17"},
+        json={"service_type": "battery", "serviced_on": "2026-12-18"},
         headers=owner,
     )
     assert response.status_code == 422

@@ -123,7 +123,7 @@ def test_odometer_readings(api: TestClient, owner: Headers) -> None:
     [
         (9_000, 10, "less than an earlier reading"),
         (12_000, 40, "more than a later reading"),
-        (20_000, -1, "in the future"),
+        (20_000, -2, "in the future"),
         (-1, 0, None),
     ],
 )
@@ -154,3 +154,40 @@ def test_deleting_a_vehicle_deletes_its_readings(
     assert api.delete(f"/garage/vehicles/{vehicle['id']}", headers=owner).status_code == 204
 
     assert session.scalar(select(func.count()).select_from(OdometerReading)) == 0
+
+
+def test_a_mistyped_reading_can_be_deleted_so_later_ones_are_accepted(
+    api: TestClient, owner: Headers
+) -> None:
+    vehicle = add(api, owner, make="Honda", model="Civic", year=2020)
+    url = f"/garage/vehicles/{vehicle['id']}/odometer"
+    today = date.today()
+    wrong = api.post(url, json={"km": 500_000, "read_on": str(today)}, headers=owner).json()
+    later = {"km": 50_000, "read_on": str(today)}
+    assert api.post(url, json=later, headers=owner).status_code == 422
+
+    assert api.delete(f"{url}/{wrong['id']}", headers=owner).status_code == 204
+
+    assert api.post(url, json=later, headers=owner).status_code == 201
+    assert api.delete(f"{url}/{wrong['id']}", headers=owner).status_code == 404
+
+
+def test_someone_elses_reading_cannot_be_deleted(
+    api: TestClient, owner: Headers, stranger: Headers
+) -> None:
+    vehicle = add(api, owner, make="Honda", model="Civic", year=2020)
+    url = f"/garage/vehicles/{vehicle['id']}/odometer"
+    reading = api.post(url, json={"km": 1000}, headers=owner).json()
+
+    assert api.delete(f"{url}/{reading['id']}", headers=stranger).status_code == 404
+    assert len(api.get(url, headers=owner).json()) == 1
+
+
+def test_a_reading_dated_a_day_ahead_of_the_server_is_accepted(
+    api: TestClient, owner: Headers
+) -> None:
+    """Owners east of Greenwich can be a day ahead of the server's UTC date."""
+    vehicle = add(api, owner, make="Honda", model="Civic", year=2020)
+    url = f"/garage/vehicles/{vehicle['id']}/odometer"
+    tomorrow = str(date.today() + timedelta(days=1))
+    assert api.post(url, json={"km": 1000, "read_on": tomorrow}, headers=owner).status_code == 201

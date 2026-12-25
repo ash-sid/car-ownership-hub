@@ -5,7 +5,7 @@ from typing import Annotated, Any, get_args
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
-from carhub.api.deps import CurrentUser, Today
+from carhub.api.deps import CurrentUser, Today, latest_entry_date
 from carhub.api.routers.garage import NOT_FOUND, OwnedVehicle
 from carhub.db import get_session
 from carhub.models import MaintenanceLog, ServiceInterval
@@ -80,7 +80,7 @@ def log_service(
     """Log a service. A km value is also recorded as an odometer reading for that day,
     so it must fit between the readings before and after it."""
     serviced_on = body.serviced_on or today
-    if serviced_on > today:
+    if serviced_on > latest_entry_date(today):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "serviced_on is in the future.")
     try:
         log = maintenance.add_service_log(
@@ -143,7 +143,7 @@ def add_interval(
     except maintenance.DuplicateIntervalError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     if body.last_done_on is not None:
-        if body.last_done_on > today:
+        if body.last_done_on > latest_entry_date(today):
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, "last_done_on is in the future."
             )

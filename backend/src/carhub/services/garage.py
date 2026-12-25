@@ -114,6 +114,20 @@ def add_odometer_reading(
     return reading
 
 
+def delete_odometer_reading(session: Session, vehicle: Vehicle, reading_id: int) -> bool:
+    """Delete one of the vehicle's readings. False if it has no such reading."""
+    reading = session.scalar(
+        select(OdometerReading).where(
+            OdometerReading.id == reading_id, OdometerReading.vehicle_id == vehicle.id
+        )
+    )
+    if reading is None:
+        return False
+    session.delete(reading)
+    session.flush()
+    return True
+
+
 def matched_recalls(
     session: Session, vehicle: Vehicle, status: str | None = None
 ) -> list[tuple[Recall, VehicleRecallMatch]]:
