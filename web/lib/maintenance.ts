@@ -12,6 +12,8 @@ export function statusBadge(status: IntervalStatus): { label: string; tone: Tone
       return { label: "Overdue", tone: "danger" };
     case "no_history":
       return { label: "Not logged yet", tone: "neutral" };
+    case "needs_km":
+      return { label: "Needs an odometer reading", tone: "neutral" };
   }
 }
 
@@ -20,7 +22,8 @@ export const formatDate = (iso: string) =>
 
 export const formatKm = (km: number) => `${km.toLocaleString("en-US")} km`;
 
-export function dueText(s: Pick<IntervalState, "due_on" | "due_km">): string {
+export function dueText(s: Pick<IntervalState, "due_on" | "due_km" | "status">): string {
+  if (s.status === "needs_km") return "Add an odometer reading from around the last service so the km limit can be counted";
   const parts = [];
   if (s.due_on) parts.push(formatDate(s.due_on));
   if (s.due_km !== null) parts.push(`at ${s.due_km.toLocaleString("en-US")} km`);
