@@ -9,7 +9,16 @@ describe("safeNext", () => {
     expect(safeNext(null)).toBe("/garage");
     expect(safeNext("")).toBe("/garage");
   });
-  it.each(["https://evil.example", "//evil.example", "/\\evil.example", "garage", "javascript:alert(1)"])(
+  it.each([
+    "https://evil.example",
+    "//evil.example",
+    "/\\evil.example",
+    "garage",
+    "javascript:alert(1)",
+    "/\t/evil.example",
+    "/\n/evil.example",
+    "/\t\\evil.example",
+  ])(
     "rejects %s",
     (bad) => expect(safeNext(bad)).toBe("/garage"),
   );

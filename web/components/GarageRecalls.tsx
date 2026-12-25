@@ -8,6 +8,12 @@ import type { MatchedRecall, RecallNotice } from "@/lib/types";
 
 export function GarageRecalls({ vehicleId, initial, notice }: { vehicleId: number; initial: MatchedRecall[]; notice: RecallNotice }) {
   const [recalls, setRecalls] = useState(initial);
+  const [seen, setSeen] = useState(initial);
+  if (initial !== seen) {
+    // The server sent fresh data (after a refresh or coming back to the page): use it.
+    setSeen(initial);
+    setRecalls(initial);
+  }
   const open = recalls.filter((r) => r.status === "needs_attention").length;
   return (
     <section aria-labelledby="recalls">

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ApiError, apiSend } from "@/lib/api";
 
-export const inputClass = "min-h-11 w-full rounded-lg border border-line bg-card px-3 text-base";
+export const inputClass = "min-h-11 w-full rounded-lg border border-control bg-card px-3 text-base";
 export const primaryButton =
   "inline-flex min-h-11 items-center rounded-lg bg-accent px-5 font-semibold text-accent-ink hover:opacity-90 disabled:opacity-60";
 

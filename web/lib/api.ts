@@ -25,6 +25,11 @@ export async function apiSend<T>(method: string, path: string, body?: unknown): 
   });
   if (res.status === 204) return undefined as T;
   const data: unknown = await res.json().catch(() => null);
+  if (res.status === 401 && typeof window !== "undefined") {
+    // The session ran out while the page was open: sign in again, then come back here.
+    const here = window.location.pathname + window.location.search;
+    window.location.href = `/login?expired=1&next=${encodeURIComponent(here)}`;
+  }
   if (!res.ok) {
     const retry = Number(res.headers.get("retry-after"));
     throw new ApiError(res.status, detailOf(data, "Something went wrong."), Number.isFinite(retry) && retry > 0 ? retry : undefined);

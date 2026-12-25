@@ -29,5 +29,13 @@ export function readService(f: FormData) {
   return { service_type: type, label: type === "other" ? String(f.get("label") ?? "").trim() : null };
 }
 
-export const optionalInt = (v: FormDataEntryValue | null) => (v === null || String(v).trim() === "" ? null : Number(v));
+/** A whole number typed the way the page shows them ("150,000" or "150 000"). Text that
+ * isn't a number is sent as typed, so the API explains what is wrong; JSON.stringify would
+ * turn NaN into null and the field would be saved as empty without a word. */
+export function optionalInt(v: FormDataEntryValue | null): number | string | null {
+  const text = v === null ? "" : String(v).trim();
+  if (text === "") return null;
+  const cleaned = text.replace(/[,\s_]/g, "");
+  return /^\d+$/.test(cleaned) ? Number(cleaned) : text;
+}
 export const optionalText = (v: FormDataEntryValue | null) => (v === null || String(v).trim() === "" ? null : String(v).trim());

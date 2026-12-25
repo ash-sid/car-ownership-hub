@@ -18,7 +18,15 @@ export function clientHeaders(source: Headers): Record<string, string> {
   return out;
 }
 
+/** A path segment that could climb out of its prefix once the URL is normalised. Next decodes
+ * %2F inside a segment, so "garage/..%2Fauth%2Ftoken" arrives as the segments
+ * ["garage", "../auth/token"]; fetch would then resolve the "..". */
+function unsafeSegment(segment: string): boolean {
+  return segment === "." || segment === ".." || /[\\\u0000-\u001f%]/.test(segment);
+}
+
 export function isAllowedPath(path: string): boolean {
+  if (path.split("/").some((segment) => segment === "" || unsafeSegment(segment))) return false;
   return ALLOWED.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 
@@ -36,7 +44,7 @@ export async function forwardToApi(
   fetchFn: typeof fetch = fetch,
 ): Promise<ProxyResult> {
   const path = segments.join("/");
-  if (!isAllowedPath(path)) {
+  if (segments.some((segment) => segment.includes("/") || unsafeSegment(segment)) || !isAllowedPath(path)) {
     return { response: Response.json({ detail: "Not found." }, { status: 404 }), clearCookie: false };
   }
   const search = new URL(request.url).search;
