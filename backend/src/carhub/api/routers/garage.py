@@ -1,13 +1,12 @@
 """The logged-in user's vehicles and odometer readings."""
 
 from collections.abc import Sequence
-from datetime import date
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
-from carhub.api.deps import CurrentUser, Today, get_vin_decoder
+from carhub.api.deps import CurrentUser, Today, get_vin_decoder, latest_entry_date
 from carhub.db import get_session
 from carhub.models import Recall, Vehicle, VehicleRecallMatch
 from carhub.ratelimit import AUTHENTICATED, limit
@@ -237,10 +236,12 @@ def list_odometer(vehicle: OwnedVehicle, session: DbSession) -> list[OdometerOut
     status_code=status.HTTP_201_CREATED,
     responses={**NOT_FOUND, 422: {"description": "Reading in the future or out of order"}},
 )
-def add_odometer(body: OdometerIn, vehicle: OwnedVehicle, session: DbSession) -> OdometerOut:
+def add_odometer(
+    body: OdometerIn, vehicle: OwnedVehicle, session: DbSession, today: Today
+) -> OdometerOut:
     """Record an odometer reading in km. Readings must never go backwards in time order."""
-    read_on = body.read_on or date.today()
-    if read_on > date.today():
+    read_on = body.read_on or today
+    if read_on > latest_entry_date(today):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "read_on is in the future.")
     try:
         reading = garage.add_odometer_reading(session, vehicle, body.km, read_on)
@@ -248,3 +249,17 @@ def add_odometer(body: OdometerIn, vehicle: OwnedVehicle, session: DbSession) ->
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     session.commit()
     return OdometerOut.model_validate(reading)
+
+
+@router.delete(
+    "/vehicles/{vehicle_id}/odometer/{reading_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=NOT_FOUND,
+)
+def delete_odometer(reading_id: int, vehicle: OwnedVehicle, session: DbSession) -> Response:
+    """Delete a reading, for example one typed with an extra digit that now makes every
+    later reading look too low."""
+    if not garage.delete_odometer_reading(session, vehicle, reading_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Reading not found.")
+    session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

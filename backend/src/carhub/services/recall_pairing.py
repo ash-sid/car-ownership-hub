@@ -138,9 +138,10 @@ def same_recall(a: RecallLike, b: RecallLike) -> bool:
         b.manufacturer_campaign_number
     ):
         return True
-    return apart <= DATE_WINDOW and bool(
-        categories(a.source, a.component) & categories(b.source, b.component)
-    )
+    # Components that map to no shared category ("other") say nothing about being the
+    # same recall, so two unrelated ones a few days apart are not paired.
+    shared = categories(a.source, a.component) & categories(b.source, b.component)
+    return apart <= DATE_WINDOW and bool(shared - _OTHER)
 
 
 def group_same[T: RecallLike](recalls: Sequence[T]) -> list[list[T]]:

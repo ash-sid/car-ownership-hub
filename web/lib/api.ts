@@ -28,6 +28,8 @@ export async function apiSend<T>(method: string, path: string, body?: unknown): 
   if (res.status === 401 && typeof window !== "undefined") {
     // The session ran out while the page was open: sign in again, then come back here.
     const here = window.location.pathname + window.location.search;
+    // A full page load is intended: it drops the stale page state along with the session.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = `/login?expired=1&next=${encodeURIComponent(here)}`;
   }
   if (!res.ok) {

@@ -40,7 +40,8 @@ class _Labelled(BaseModel):
     @field_validator("label")
     @classmethod
     def _strip(cls, value: str | None) -> str | None:
-        return (value.strip() or None) if value is not None else None
+        # One line: the label appears in reminder email subjects.
+        return (" ".join(value.split()) or None) if value is not None else None
 
     @model_validator(mode="after")
     def _label_matches_type(self) -> Self:

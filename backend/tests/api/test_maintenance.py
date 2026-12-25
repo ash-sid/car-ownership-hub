@@ -90,7 +90,7 @@ def test_log_service_defaults_to_today_and_rejects_future(
     )
     response = api.post(
         f"{car}/services",
-        json={"service_type": "battery", "serviced_on": "2026-12-17"},
+        json={"service_type": "battery", "serviced_on": "2026-12-18"},
         headers=owner,
     )
     assert response.status_code == 422
@@ -218,3 +218,10 @@ def test_strangers_get_404(api: TestClient, owner: Headers, stranger: Headers, c
         api.get(f"{car}/maintenance", headers=stranger),
     ]
     assert [r.status_code for r in attempts] == [404] * len(attempts)
+
+
+def test_a_line_break_in_a_service_label_is_flattened(
+    api: TestClient, owner: Headers, car: str
+) -> None:
+    log = post(api, f"{car}/services", owner, service_type="other", label="Timing\nbelt")
+    assert log["label"] == "Timing belt"

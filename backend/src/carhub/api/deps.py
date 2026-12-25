@@ -1,6 +1,6 @@
 """Shared FastAPI dependencies."""
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
@@ -50,3 +50,13 @@ def get_today() -> date:
 
 
 Today = Annotated[date, Depends(get_today)]
+
+
+def latest_entry_date(today: date) -> date:
+    """The latest date an owner may record something on.
+
+    ``today`` is the server's UTC date, and the owner's own date can be a day ahead of
+    it (anywhere east of Greenwich in the early hours). Without the extra day, they
+    could not log what they did "today".
+    """
+    return today + timedelta(days=1)
