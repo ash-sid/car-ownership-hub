@@ -45,6 +45,12 @@ def test_campaign_codes(raw: str | None, codes: set[str]) -> None:
     assert campaign_codes(raw) == codes
 
 
+def test_unmapped_components_are_not_paired_on_date_alone() -> None:
+    nhtsa = R("NHTSA", "EQUIPMENT", date(2023, 3, 1))
+    tc = R("TC", None, date(2023, 3, 6))
+    assert not same_recall(nhtsa, tc)
+
+
 def test_same_recall_by_date_and_system() -> None:
     nhtsa = R("NHTSA", "STEERING:ELECTRIC POWER ASSIST SYSTEM", date(2018, 9, 27), "C2N, P2O")
     tc = R("TC", "Steering", date(2018, 9, 27), "HN49")

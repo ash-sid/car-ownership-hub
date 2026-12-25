@@ -3,11 +3,20 @@
 from datetime import date, datetime
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from carhub.schemas.vehicles import RecallNoticeOut, RecallOut
 
 MAX_ODOMETER_KM = 2_000_000
+
+
+def one_line(value: str | None) -> str | None:
+    """Collapse whitespace, including line breaks, to single spaces; empty becomes None.
+
+    A nickname goes into email subjects, where a line break is an error that would
+    block every email about the car.
+    """
+    return (" ".join(value.split()) or None) if value is not None else None
 
 
 class VehicleCreate(BaseModel):
@@ -18,6 +27,8 @@ class VehicleCreate(BaseModel):
     model: str | None = Field(default=None, min_length=1, max_length=100)
     year: int | None = Field(default=None, ge=1900, le=2100)
     nickname: str | None = Field(default=None, max_length=60)
+
+    _one_line_nickname = field_validator("nickname")(one_line)
 
     @model_validator(mode="after")
     def _vin_or_full_name(self) -> Self:
@@ -31,6 +42,8 @@ class VehicleCreate(BaseModel):
 
 class VehicleUpdate(BaseModel):
     nickname: str | None = Field(max_length=60)
+
+    _one_line_nickname = field_validator("nickname")(one_line)
 
 
 class VehicleOut(BaseModel):

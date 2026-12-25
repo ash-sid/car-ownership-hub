@@ -265,7 +265,10 @@ Invoke-RestMethod http://localhost:8000/garage/vehicles/1/maintenance -Headers $
 A service logged with km also counts as an odometer reading, so it has to fit between
 the readings around it. `/maintenance` estimates today's odometer from your readings and
 gives each interval its next due date and km, with a status: `ok`, `due_soon` (within 14
-days or 1,000 km), `overdue`, or `no_history` until the service has been logged once.
+days or 1,000 km), `overdue`, `no_history` until the service has been logged once, or
+`needs_km` when an interval has only a km limit and the last service has no odometer
+reading to count from. A service is `due_soon` on its due date and `overdue` the day after.
+A reading typed wrong can be removed with `DELETE /garage/vehicles/{id}/odometer/{reading_id}`.
 
 ### Looking up a vehicle
 
@@ -479,8 +482,8 @@ skipped, except on login and registration, which count in memory.
 
 ### Data checks
 
-A full ingest refuses to load if it has fewer rows than the last good run: under 90%
-for recalls, under 80% for complaints. The run is recorded as failed and the tables
+A full ingest refuses to load if it has fewer rows than the largest of the last five good
+runs: under 90% for recalls, under 80% for complaints. The run is recorded as failed and the tables
 stay as they were. Rows that disappear from a full download are marked retired. They
 drop out of lookups, spike counts and emails, and a row that comes back is restored.
 Matches already made are kept. A load from `--file` never retires anything.

@@ -191,3 +191,12 @@ def test_a_reading_dated_a_day_ahead_of_the_server_is_accepted(
     url = f"/garage/vehicles/{vehicle['id']}/odometer"
     tomorrow = str(date.today() + timedelta(days=1))
     assert api.post(url, json={"km": 1000, "read_on": tomorrow}, headers=owner).status_code == 201
+
+
+def test_a_line_break_in_a_nickname_is_flattened(api: TestClient, owner: Headers) -> None:
+    vehicle = add(api, owner, make="Honda", model="Civic", year=2020, nickname="My\r\ncar  ")
+    assert vehicle["nickname"] == "My car"
+    renamed = api.patch(
+        f"/garage/vehicles/{vehicle['id']}", json={"nickname": "a\nb"}, headers=owner
+    ).json()
+    assert renamed["nickname"] == "a b"

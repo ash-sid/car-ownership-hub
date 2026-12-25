@@ -30,6 +30,9 @@ test("track a service, log it, and see the status and an odometer error", async 
   await page.getByRole("button", { name: "Add reading" }).click();
   await expect(page.locator("form p[role=alert]")).toBeVisible();
 
+  await page.getByRole("button", { name: "Delete reading" }).click();
+  await expect(page.getByText("No readings yet.")).toBeVisible();
+
   await page.getByRole("link", { name: "Complaints" }).click();
   await expect(page.getByRole("heading", { name: "Recent jumps in complaints" })).toBeVisible();
 });

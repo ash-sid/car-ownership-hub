@@ -1,5 +1,6 @@
 "use client";
 
+import { localToday } from "@/lib/dates";
 import { useId } from "react";
 import { Field, inputClass, primaryButton, useSubmit } from "./FormBits";
 import { optionalInt, optionalText, readService, ServiceFields } from "./ServiceFields";
@@ -15,7 +16,7 @@ export function ServiceLogForm({ vehicleId, types }: { vehicleId: number; types:
         e.preventDefault();
         const f = new FormData(e.currentTarget);
         submit(
-          { ...readService(f), serviced_on: optionalText(f.get("serviced_on")), km: optionalInt(f.get("km")), notes: optionalText(f.get("notes")) },
+          { ...readService(f), serviced_on: optionalText(f.get("serviced_on")) ?? localToday(), km: optionalInt(f.get("km")), notes: optionalText(f.get("notes")) },
           e.currentTarget,
         );
       }}
