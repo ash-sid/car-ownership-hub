@@ -140,5 +140,5 @@ def run(engine: Engine, file: Path | None = None) -> RunStats:
             stats.rows_inserted = len(aliases)
             stats.rows_updated = refresh_canonical_keys(conn)
             # Re-keyed rows can line up with vehicles they didn't match before.
-            notifications.enqueue_recall_alerts(conn, matching.match(conn))
+            notifications.queue_new_recall_alerts(conn, matching.match(conn))
     return stats
