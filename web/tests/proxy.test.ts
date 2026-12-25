@@ -85,3 +85,25 @@ describe("clientHeaders", () => {
     expect(clientHeaders(new Headers())).toEqual({});
   });
 });
+
+describe("encoded paths cannot climb out of an allowed area", () => {
+  it.each([
+    ["health", "../openapi.json"],
+    ["garage", "../auth/token"],
+    ["garage", ".."],
+    ["garage", "."],
+    ["garage", "..\\auth"],
+    ["garage", "%2e%2e"],
+  ])("rejects %s/%s", async (...segments) => {
+    const f = fakeFetch();
+    const r = await forwardToApi(get(segments.join("/")), segments, "tok", f);
+    expect(r.response.status).toBe(404);
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it("still forwards ordinary paths", async () => {
+    const f = fakeFetch();
+    const r = await forwardToApi(get("garage/vehicles/3/recalls"), ["garage", "vehicles", "3", "recalls"], "tok", f);
+    expect(r.response.status).toBe(200);
+  });
+});
