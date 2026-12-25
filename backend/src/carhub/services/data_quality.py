@@ -44,27 +44,34 @@ _REQUEUE_FAILED_NOTIFICATIONS = text(
     """
 )
 
+# The baseline is the largest of the last few succeeded runs, not just the latest: a
+# small hand-picked ``--file`` load in between would otherwise become the yardstick, and
+# a truncated download could pass against it.
+BASELINE_RUNS = 5
+
 _PREVIOUS_ROWS = text(
     """
-    SELECT p.rows_read - p.rows_skipped
-    FROM ingestion_runs p
-    JOIN ingestion_runs cur ON cur.source = p.source AND cur.id = :run_id
-    WHERE p.status = 'succeeded' AND p.id <> cur.id
-    ORDER BY p.id DESC
-    LIMIT 1
+    SELECT max(recent.staged) FROM (
+        SELECT p.rows_read - p.rows_skipped AS staged
+        FROM ingestion_runs p
+        JOIN ingestion_runs cur ON cur.source = p.source AND cur.id = :run_id
+        WHERE p.status = 'succeeded' AND p.id <> cur.id
+        ORDER BY p.id DESC
+        LIMIT :runs
+    ) recent
     """
 )
 
 
 def check_row_count(conn: Connection, run_id: int, staged_rows: int, min_ratio: float) -> None:
-    """Refuse a full load that is far smaller than the last succeeded run of the same source.
+    """Refuse a full load that is far smaller than the recent succeeded runs of the same source.
 
-    Compares the rows staged now with the rows the previous run staged (read minus
+    Compares the rows staged now with the most any of the last few runs staged (read minus
     skipped). Raises :class:`IngestError`, which rolls the load back, so a truncated or
     broken download never replaces good data. The first run of a source has nothing to
     compare with and passes.
     """
-    previous = conn.execute(_PREVIOUS_ROWS, {"run_id": run_id}).scalar()
+    previous = conn.execute(_PREVIOUS_ROWS, {"run_id": run_id, "runs": BASELINE_RUNS}).scalar()
     if previous is not None and staged_rows < min_ratio * previous:
         raise IngestError(
             f"Source has {staged_rows} rows, but the previous run had {previous} "

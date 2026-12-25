@@ -89,6 +89,15 @@ def test_skipped_rows_do_not_count_toward_the_previous_total(
         _load_recalls(engine, 80)
 
 
+def test_a_small_file_run_in_between_does_not_lower_the_bar(
+    engine: Engine, session: Session
+) -> None:
+    _previous_run(engine, "tc_recalls", 100)
+    _previous_run(engine, "tc_recalls", 5)  # someone loaded a small window by hand
+    with pytest.raises(IngestError, match="previous run had 100"):
+        _load_recalls(engine, 50)
+
+
 def test_first_ever_run_passes(engine: Engine, session: Session) -> None:
     _load_recalls(engine, 5)
     assert session.scalar(select(func.count()).select_from(Recall)) == 5
