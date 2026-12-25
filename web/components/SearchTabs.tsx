@@ -5,7 +5,7 @@ import { useId, useState } from "react";
 import { normalizeVin } from "@/lib/vin";
 
 const input =
-  "min-h-11 w-full rounded-lg border border-line bg-card px-3 text-base placeholder:text-muted";
+  "min-h-11 w-full rounded-lg border border-control bg-card px-3 text-base placeholder:text-muted";
 const button =
   "inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-5 font-semibold text-accent-ink hover:opacity-90";
 

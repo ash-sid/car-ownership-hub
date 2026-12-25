@@ -13,7 +13,7 @@ interface Props {
   save: boolean;
 }
 
-const input = "min-h-11 w-full rounded-lg border border-line bg-card px-3 text-base";
+const input = "min-h-11 w-full rounded-lg border border-control bg-card px-3 text-base";
 
 function message(err: unknown): string {
   if (err instanceof ApiError) {
@@ -82,7 +82,7 @@ export function AuthForm({ mode, next, save }: Props) {
   const other = signup ? "/login" : "/signup";
   const otherQuery = next ? `?${new URLSearchParams({ next, ...(save ? { save: "1" } : {}) })}` : "";
   return (
-    <form onSubmit={onSubmit} noValidate className="space-y-4">
+    <form method="post" onSubmit={onSubmit} noValidate className="space-y-4">
       <div>
         <label htmlFor={`${id}-email`} className="mb-1 block text-sm font-medium">Email</label>
         <input id={`${id}-email`} name="email" type="email" autoComplete="email" required className={input}

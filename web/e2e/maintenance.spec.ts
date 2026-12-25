@@ -20,7 +20,7 @@ test("track a service, log it, and see the status and an odometer error", async 
   await expect(page.getByText("Oil change").first()).toBeVisible();
 
   const log = page.locator("form", { hasText: "Log a service" });
-  await log.getByLabel("Odometer (km)").fill("150000");
+  await log.getByLabel("Odometer (km)").fill("150,000");
   await log.getByRole("button", { name: "Log service" }).click();
   await expect(page.getByText("On track")).toBeVisible();
 

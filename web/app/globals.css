@@ -6,6 +6,7 @@
   --ink: #292524;
   --muted: #78716c;
   --line: #d6d3d1;
+  --control: #8a8581; /* borders of inputs and the off switch: 3:1 against the page */
   --accent: #c2410c;
   --accent-ink: #ffffff;
   --accent-soft: #ffedd5;
@@ -22,6 +23,7 @@
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
+  --color-control: var(--control);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);

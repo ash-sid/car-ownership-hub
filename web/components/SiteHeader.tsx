@@ -14,7 +14,7 @@ export async function SiteHeader() {
           Car Ownership Hub
         </Link>
         <div className="flex items-center gap-1">
-          <Link href="/" className={`${link} hidden sm:inline-flex`}>
+          <Link href="/" className={`${link} max-sm:hidden`}>
             Check a car
           </Link>
           {signedIn ? (

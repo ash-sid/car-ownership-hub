@@ -53,7 +53,7 @@ export function EmailPreferencesForm({ initial }: { initial: EmailPreferences })
                 aria-describedby={`${id}-${row.key}-h`}
                 disabled={disabled}
                 onClick={() => toggle(row.key)}
-                className={`relative mt-1 h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-40 ${on ? "bg-accent" : "bg-line"}`}
+                className={`relative mt-1 h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-40 ${on ? "bg-accent" : "bg-control"}`}
               >
                 <span className={`absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform ${on ? "translate-x-5" : ""}`} />
                 <span className="sr-only">{on ? "On" : "Off"}</span>

@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import { Field, inputClass, primaryButton, useSubmit } from "./FormBits";
-import { optionalText } from "./ServiceFields";
+import { optionalInt, optionalText } from "./ServiceFields";
 
 export function OdometerForm({ vehicleId }: { vehicleId: number }) {
   const id = useId();
@@ -13,8 +13,7 @@ export function OdometerForm({ vehicleId }: { vehicleId: number }) {
       onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
-        const km = String(f.get("km") ?? "").trim();
-        submit({ km: km === "" ? null : Number(km), read_on: optionalText(f.get("read_on")) }, e.currentTarget);
+        submit({ km: optionalInt(f.get("km")), read_on: optionalText(f.get("read_on")) }, e.currentTarget);
       }}
       className="rounded-2xl border border-line bg-card p-5"
     >
