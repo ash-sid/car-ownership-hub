@@ -88,6 +88,36 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Start the stack
+        run: |
+          cp .env.example .env
+          docker compose -f docker-compose.yml -f web/e2e/compose.e2e.yml up -d --build --wait postgres redis api web vpic
+      - name: Load the test recalls
+        run: sh web/e2e/stack/seed.sh
+      - name: Install Playwright
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Browser tests
+        working-directory: web
+        run: npm run e2e
+      - name: Stack logs
+        if: failure()
+        run: docker compose -f docker-compose.yml -f web/e2e/compose.e2e.yml logs --tail 100 api web
+      - name: Stop the stack
+        if: always()
+        run: docker compose -f docker-compose.yml -f web/e2e/compose.e2e.yml down -v
+
   docker:
     runs-on: ubuntu-latest
     steps:

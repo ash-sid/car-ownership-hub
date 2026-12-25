@@ -1,6 +1,15 @@
-# Compose override for end-to-end runs: the tests register many accounts, which the
-# per-address signup limit would block.
+# Compose override for end-to-end runs: a stand-in VIN decoder (no calls to NHTSA),
+# no rate limits (the tests register many accounts) and no scheduled downloads.
+# Seed the recalls with e2e/stack/seed.sh once the stack is up.
 services:
+  vpic:
+    image: python:3.12-alpine
+    command: ["python", "/stub/vpic_stub.py"]
+    volumes:
+      - ./web/e2e/stack:/stub:ro
   api:
     environment:
       RATE_LIMIT_ENABLED: "false"
+      VPIC_BASE_URL: http://vpic:8080
+    depends_on:
+      - vpic

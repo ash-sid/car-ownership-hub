@@ -44,5 +44,5 @@ test("a bad next parameter is ignored", async ({ page }) => {
   await page.getByLabel("Email").fill(email());
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Create account" }).last().click();
-  await expect(page).toHaveURL(/localhost:3000\/garage$/);
+  await expect(page).toHaveURL(/^https?:\/\/localhost(:\d+)?\/garage$/);
 });

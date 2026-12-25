@@ -1,0 +1,2 @@
+1	23V900001	HONDA	ACCORD	2003	23HA01	AIR BAGS	MAKER INC			V	1000				20230301				Defect.	Crash risk.	Dealers will repair.						No	No
+2	23V900002	HONDA	ACCORD	2003	23HA02	FUEL SYSTEM, GASOLINE	MAKER INC			V	1000				20230301				Defect.	Crash risk.	Dealers will repair.						No	No
