@@ -65,6 +65,9 @@ services:
   worker:
     build: ./backend
     command: ["python", "-m", "carhub.worker", "run"]
+    # On stop the worker finishes its current job first. An ingest can take minutes, and
+    # killing it halfway rolls the load back and delays the retry by its 2-hour lease.
+    stop_grace_period: 10m
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://carhub:${POSTGRES_PASSWORD}@postgres:5432/carhub

@@ -129,3 +129,16 @@ def test_rerun_same_period_inserts_nothing(engine: Engine, session: Session) -> 
     assert len(detect(engine)) == 1
     assert detect(engine) == []
     assert len(stored(session)) == 1
+
+
+def test_later_complaints_refresh_a_stored_spike_without_a_new_alert(
+    engine: Engine, session: Session
+) -> None:
+    add(session, *(complaint() for _ in range(5)))
+    [spike_id] = detect(engine)
+
+    add(session, *(complaint() for _ in range(3)))
+    assert detect(engine) == []
+
+    [spike] = stored(session)
+    assert (spike.id, spike.count) == (spike_id, 8)

@@ -60,12 +60,15 @@ class Cache:
     def incr_window(self, key: str, window_seconds: int) -> int | None:
         """Add one to the counter at ``key`` and return it, or ``None`` if Redis is down.
 
-        The counter expires ``window_seconds`` after its first increment.
+        The counter expires ``window_seconds`` after its latest increment. Callers put the
+        window in the key, so a late expiry only keeps a finished window's key a little
+        longer. (``EXPIRE ... NX`` would be exact but needs Redis 7; without it a Redis 6
+        server rejected the command and every limit silently switched off.)
         """
         try:
             pipe = self._client.pipeline()
             pipe.incr(key)
-            pipe.expire(key, window_seconds, nx=True)
+            pipe.expire(key, window_seconds)
             count = pipe.execute()[0]
         except redis.RedisError:
             return None

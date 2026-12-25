@@ -80,6 +80,38 @@ def enqueue_recall_alerts(
     )
 
 
+def waiting_match_ids(conn: Connection | Session) -> list[int]:
+    """Matches that should have been emailed but weren't, with no alert job queued.
+
+    This catches a recall that came back after being retired: its alert job ran while
+    it was retired, skipped it, and nothing queues another. Matches the owner has
+    switched recall emails off for are left waiting on purpose, as are ones they've
+    already dealt with.
+    """
+    return list(
+        conn.execute(
+            select(VehicleRecallMatch.id)
+            .join(Recall, Recall.id == VehicleRecallMatch.recall_id)
+            .join(Vehicle, Vehicle.id == VehicleRecallMatch.vehicle_id)
+            .join(User, User.id == Vehicle.user_id)
+            .where(
+                VehicleRecallMatch.notified_at.is_(None),
+                VehicleRecallMatch.status == "needs_attention",
+                Recall.retired_at.is_(None),
+                User.emails_enabled.is_(True),
+                User.email_recalls.is_(True),
+            )
+            .order_by(VehicleRecallMatch.id)
+        ).scalars()
+    )
+
+
+def queue_new_recall_alerts(conn: Connection | Session, new_match_ids: Iterable[int]) -> list[int]:
+    """Queue alerts for the matches just created and any that are still waiting."""
+    ids = dict.fromkeys([*new_match_ids, *waiting_match_ids(conn)])
+    return enqueue_recall_alerts(conn, ids)
+
+
 def send_recall_alert(
     engine: Engine,
     match_id: int,

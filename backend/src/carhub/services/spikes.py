@@ -98,8 +98,16 @@ _DETECT = text(
                > p.period - make_interval(months => :limited_months)
     FROM flagged f, params p
     WHERE f.count > f.mean + :sigmas * f.std
-    ON CONFLICT (make_key, model_key, model_year, system, period) DO NOTHING
-    RETURNING id
+    ON CONFLICT (make_key, model_key, model_year, system, period) DO UPDATE
+        SET count = EXCLUDED.count,
+            baseline_mean = EXCLUDED.baseline_mean,
+            baseline_std = EXCLUDED.baseline_std,
+            limited_history = EXCLUDED.limited_history
+        WHERE (complaint_spikes.count, complaint_spikes.baseline_mean,
+               complaint_spikes.baseline_std, complaint_spikes.limited_history)
+              IS DISTINCT FROM (EXCLUDED.count, EXCLUDED.baseline_mean,
+                                EXCLUDED.baseline_std, EXCLUDED.limited_history)
+    RETURNING id, (xmax = 0) AS inserted
     """
 )
 
@@ -130,21 +138,22 @@ _CREATE_ALERTS = text(
 def detect_spikes(conn: Connection, period: date) -> list[int]:
     """Store the spikes of the month starting ``period``, in the caller's transaction.
 
-    Spikes already stored for that month are left alone, so rerunning is harmless.
-    Returns the ids of new spikes.
+    A spike already stored for that month has its numbers refreshed, because the weekly
+    complaints download can add more of that month's complaints after the first check.
+    Rerunning with nothing new changes nothing. Returns the ids of new spikes only, so
+    a refreshed one never sends a second alert.
     """
-    return list(
-        conn.execute(
-            _DETECT,
-            {
-                "period": period,
-                "baseline": BASELINE_MONTHS,
-                "min_count": MIN_SPIKE_COUNT,
-                "sigmas": SIGMAS,
-                "limited_months": LIMITED_HISTORY_MONTHS,
-            },
-        ).scalars()
-    )
+    rows = conn.execute(
+        _DETECT,
+        {
+            "period": period,
+            "baseline": BASELINE_MONTHS,
+            "min_count": MIN_SPIKE_COUNT,
+            "sigmas": SIGMAS,
+            "limited_months": LIMITED_HISTORY_MONTHS,
+        },
+    ).all()
+    return [row.id for row in rows if row.inserted]
 
 
 def recent_spikes(

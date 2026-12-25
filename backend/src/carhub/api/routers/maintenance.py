@@ -202,7 +202,8 @@ def maintenance_status(vehicle: OwnedVehicle, session: DbSession, today: Today) 
 
     The estimate is the latest reading plus your average daily driving over the last
     year of readings. ``status`` is ``due_soon`` within 14 days or 1,000 km of a limit,
-    and ``no_history`` until the service has been logged once.
+    ``no_history`` until the service has been logged once, and ``needs_km`` for a km-only
+    interval whose last service has no odometer reading to count from.
     """
     result = maintenance.maintenance_status(session, vehicle, today)
     estimate = result.estimate

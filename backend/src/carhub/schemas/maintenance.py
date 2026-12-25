@@ -46,6 +46,8 @@ class _Labelled(BaseModel):
     def _label_matches_type(self) -> Self:
         if (self.service_type == "other") != (self.label is not None):
             raise ValueError(LABEL_RULE)
+        if self.label is not None and not any(c.isalnum() for c in self.label):
+            raise ValueError("label needs at least one letter or digit.")
         return self
 
 
@@ -114,7 +116,7 @@ class IntervalStatusOut(IntervalOut):
     last_done_km: int | None
     due_on: date | None
     due_km: int | None
-    status: Literal["ok", "due_soon", "overdue", "no_history"]
+    status: Literal["ok", "due_soon", "overdue", "no_history", "needs_km"]
 
 
 class MaintenanceOut(BaseModel):

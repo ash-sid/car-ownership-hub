@@ -105,7 +105,7 @@ export interface ServiceType {
   label: string;
 }
 
-export type IntervalStatus = "ok" | "due_soon" | "overdue" | "no_history";
+export type IntervalStatus = "ok" | "due_soon" | "overdue" | "no_history" | "needs_km";
 
 export interface IntervalState {
   id: number;

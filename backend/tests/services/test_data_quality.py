@@ -168,3 +168,63 @@ def test_the_handler_skips_stale_checks_unless_ingests_are_scheduled(
         monkeypatch.undo()
         get_settings.cache_clear()
     assert len(sender.sent) == (1 if scheduled else 0)
+
+
+def fail_notification(
+    engine: Engine, *, job_type: str = "notify_recall", key: str = "k1", ago: timedelta = DAY
+) -> int:
+    with engine.begin() as conn:
+        job_id = queue.enqueue(conn, job_type, {"match_id": 1}, dedupe_key=key)
+        assert job_id is not None
+        conn.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(
+                status="failed",
+                attempts=10,
+                finished_at=datetime.now(UTC) - ago,
+                last_error="smtp down",
+            )
+        )
+    return job_id
+
+
+def job_state(session: Session, job_id: int) -> tuple[str, int]:
+    session.expire_all()
+    job = session.get_one(Job, job_id)
+    return job.status, job.attempts
+
+
+def test_a_recently_failed_email_job_gets_another_round(engine: Engine, session: Session) -> None:
+    jobs = [
+        fail_notification(engine, job_type=t, key=t)
+        for t in ("notify_recall", "notify_service_reminder", "notify_complaint_spike")
+    ]
+
+    assert data_quality.requeue_failed_notifications(engine) == 3
+
+    assert [job_state(session, j) for j in jobs] == [("queued", 0)] * 3
+
+
+def test_an_old_failure_and_other_job_types_are_left_alone(
+    engine: Engine, session: Session
+) -> None:
+    old = fail_notification(engine, key="old", ago=timedelta(days=4))
+    ingest = fail_notification(engine, job_type="ingest", key="ingest")
+
+    assert data_quality.requeue_failed_notifications(engine) == 0
+
+    assert job_state(session, old)[0] == "failed"
+    assert job_state(session, ingest)[0] == "failed"
+
+
+def test_a_failed_job_is_not_requeued_beside_a_live_one_with_its_key(
+    engine: Engine, session: Session
+) -> None:
+    failed = fail_notification(engine, key="same")
+    with engine.begin() as conn:
+        assert queue.enqueue(conn, "notify_recall", {"match_id": 1}, dedupe_key="same")
+
+    assert data_quality.requeue_failed_notifications(engine) == 0
+
+    assert job_state(session, failed)[0] == "failed"

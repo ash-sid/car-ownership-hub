@@ -79,6 +79,7 @@ class IntervalStatus(StrEnum):
     DUE_SOON = "due_soon"
     OVERDUE = "overdue"
     NO_HISTORY = "no_history"  # never logged, so there's nothing to count from
+    NEEDS_KM = "needs_km"  # km limit only, and the km of the last service isn't known
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,7 +108,12 @@ def interval_due(
     due_on = add_months(last_done_on, every_months) if every_months is not None else None
     due_km = last_done_km + every_km if every_km is not None and last_done_km is not None else None
 
-    overdue = due_on is not None and today >= due_on
+    if every_months is None and due_km is None:
+        # A km-only limit that can't be counted: without the km of the last service
+        # there is nothing to compare, and "ok" would claim more than we know.
+        return IntervalDue(IntervalStatus.NEEDS_KM, None, None)
+
+    overdue = due_on is not None and today > due_on
     soon = due_on is not None and today >= due_on - timedelta(days=DUE_SOON_DAYS)
     if due_km is not None and estimate is not None:
         overdue = overdue or estimate.km >= due_km
@@ -135,8 +141,18 @@ def service_type_label(service_type: str) -> str:
 
 
 def label_key(label: str | None) -> str:
-    """Matching key of an ``other`` label; empty for the fixed types."""
-    return name_key(label) if label else ""
+    """Matching key of an ``other`` label; empty for the fixed types.
+
+    Labels in Latin letters use :func:`name_key` (so "Café" and "CAFE" match). A label
+    that name_key would strip down to nothing or to part of itself, such as one written
+    in another script, keys on its own letters and digits, so two different labels never
+    share an empty key.
+    """
+    if not label:
+        return ""
+    ascii_key = name_key(label)
+    own = "".join(c for c in label.casefold() if c.isalnum())
+    return ascii_key if len(ascii_key) >= len(own) else own
 
 
 def add_service_log(

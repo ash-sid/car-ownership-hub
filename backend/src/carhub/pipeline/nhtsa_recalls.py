@@ -115,7 +115,7 @@ def run(engine: Engine, file: Path | None = None) -> RunStats:
             load_recalls(conn, SOURCE, _parse_all(handles, skipped), stats, full_load=file is None)
             # Same transaction: a recall is never visible without its matches, and a
             # match never exists without its alert job.
-            notifications.enqueue_recall_alerts(conn, matching.match(conn))
+            notifications.queue_new_recall_alerts(conn, matching.match(conn))
         stats.rows_skipped = skipped.total
         stats.rows_read += skipped.total
         if skipped.reasons:

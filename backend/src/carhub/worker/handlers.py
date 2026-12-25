@@ -82,6 +82,8 @@ def check_data_quality(ctx: JobContext, sender: EmailSender | None) -> None:
     # Ingests that aren't scheduled can't be late.
     expected = stale_after() if settings.scheduled_ingest else {}
     data_quality.run_check(ctx.engine, datetime.now(UTC), sender, settings.alert_email, expected)
+    # After the operator has been told, give failed email jobs another go.
+    data_quality.requeue_failed_notifications(ctx.engine)
 
 
 def default_handlers(sender: EmailSender | None = None) -> dict[str, Handler]:

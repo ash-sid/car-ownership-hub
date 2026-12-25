@@ -103,6 +103,23 @@ def test_other_needs_label(api: TestClient, owner: Headers, car: str) -> None:
     assert log["label"] == "Timing belt"
 
 
+def test_punctuation_only_label_is_rejected(api: TestClient, owner: Headers, car: str) -> None:
+    body = {"service_type": "other", "label": "?!-", "every_months": 6}
+    assert api.post(f"{car}/intervals", json=body, headers=owner).status_code == 422
+
+
+def test_labels_in_other_scripts_are_different_services(
+    api: TestClient, owner: Headers, car: str
+) -> None:
+    for label in ("Замена масла", "Ремень ГРМ"):
+        post(api, f"{car}/intervals", owner, service_type="other", label=label, every_months=6)
+    post(api, f"{car}/services", owner, service_type="other", label="Замена масла")
+    intervals = api.get(f"{car}/maintenance", headers=owner).json()["intervals"]
+    by_label = {i["label"]: i["status"] for i in intervals}
+    assert by_label["Замена масла"] != "no_history"
+    assert by_label["Ремень ГРМ"] == "no_history"
+
+
 def test_services_listed_newest_first_and_deletable(
     api: TestClient, owner: Headers, car: str
 ) -> None:

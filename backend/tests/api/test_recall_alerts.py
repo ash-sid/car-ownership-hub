@@ -4,6 +4,7 @@ jobs run."""
 import os
 import threading
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -13,7 +14,7 @@ from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
 from carhub.config import Settings
-from carhub.models import Job, VehicleRecallMatch
+from carhub.models import Job, Recall, VehicleRecallMatch
 from carhub.pipeline import tc_recalls
 from carhub.services import notifications
 from carhub.services.email import SmtpEmailSender
@@ -279,3 +280,35 @@ def requeue_due(engine: Engine) -> None:
     """Skip the backoff wait of queued retries."""
     with engine.begin() as conn:
         conn.execute(update(Job).where(Job.status == "queued").values(run_after=Job.created_at))
+
+
+def test_a_recall_that_comes_back_after_being_retired_is_emailed(
+    engine: Engine, session: Session, civic: int
+) -> None:
+    tc_recalls.run(engine, TC)
+    with engine.begin() as conn:  # the source drops it before the owner is told
+        conn.execute(update(Recall).values(retired_at=datetime.now(UTC)))
+    sender = FakeSender()
+    drain(engine, sender)
+    assert sender.sent == []
+    assert matches(session)[0].notified_at is None
+
+    tc_recalls.run(engine, TC)  # the source lists it again
+
+    drain(engine, sender)
+    assert len(sender.sent) == 1
+    assert matches(session)[0].notified_at is not None
+
+
+def test_a_muted_match_is_not_requeued_by_every_ingest(
+    api: TestClient, owner: Headers, engine: Engine, session: Session, civic: int
+) -> None:
+    api.patch("/auth/me/email-preferences", json={"email_recalls": False}, headers=owner)
+    tc_recalls.run(engine, TC)
+    drain(engine, FakeSender())
+    jobs_before = len(alert_jobs(session))
+
+    tc_recalls.run(engine, TC)
+    tc_recalls.run(engine, TC)
+
+    assert len(alert_jobs(session)) == jobs_before

@@ -154,4 +154,40 @@ def test_km_limit_unknown_when_last_service_has_no_km() -> None:
         estimate=_estimate(50_000),
         today=T,
     )
-    assert due == IntervalDue(IntervalStatus.OK, None, None)
+    assert due == IntervalDue(IntervalStatus.NEEDS_KM, None, None)
+
+
+def test_km_unknown_does_not_hide_a_month_limit() -> None:
+    due = interval_due(
+        every_km=8_000,
+        every_months=6,
+        last_done_on=date(2026, 10, 1),
+        last_done_km=None,
+        estimate=_estimate(50_000),
+        today=T,
+    )
+    assert due == IntervalDue(IntervalStatus.OK, date(2027, 4, 1), None)
+
+
+def test_due_today_is_due_soon_not_overdue() -> None:
+    due = interval_due(
+        every_km=None,
+        every_months=6,
+        last_done_on=date(2026, 6, 16),
+        last_done_km=None,
+        estimate=None,
+        today=T,
+    )
+    assert due.status is IntervalStatus.DUE_SOON
+
+
+def test_the_day_after_the_due_date_is_overdue() -> None:
+    due = interval_due(
+        every_km=None,
+        every_months=6,
+        last_done_on=date(2026, 6, 15),
+        last_done_km=None,
+        estimate=None,
+        today=T,
+    )
+    assert due.status is IntervalStatus.OVERDUE
