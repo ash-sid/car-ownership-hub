@@ -6,7 +6,7 @@ from email.message import EmailMessage
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, func, select, update
 from sqlalchemy.orm import Session
 
 from carhub.models import Job, Recall, VehicleRecallMatch
@@ -167,3 +167,49 @@ def test_garage_list_links_twins(api: TestClient, owner: Headers, engine: Engine
         for r in recalls
     }
     assert twins == {"18V663000": ["2018536"], "2018536": ["18V663000"], "17V442000": []}
+
+
+def respelled(raw_model: str, campaign: str = "18V663000") -> Recall:
+    row = recall("NHTSA", campaign, "STEERING", date(2018, 9, 27))
+    row.model = raw_model  # the same campaign, listed under another spelling of the model
+    return row
+
+
+def test_a_campaign_listed_under_two_spellings_counts_and_emails_once(
+    api: TestClient, owner: Headers, engine: Engine, crv: int
+) -> None:
+    publish(engine, respelled("CR-V"), respelled("CRV EX"), respelled("CR V"))
+
+    listed = api.get(f"/garage/vehicles/{crv}/recalls", headers=owner).json()["recalls"]
+    assert [r["campaign_number"] for r in listed] == ["18V663000"]
+    looked_up = api.get("/vehicles/lookup", params={"make": "Honda", "model": "CRV", "year": 2017})
+    assert [r["campaign_number"] for r in looked_up.json()["recalls"]] == ["18V663000"]
+
+    outbox = Outbox()
+    drain(engine, outbox)
+    assert [m["Subject"] for m in outbox.sent] == ["Recall for your 2017 HONDA CR-V: STEERING"]
+
+
+def test_a_respelled_model_keeps_the_owners_status_and_is_not_emailed_again(
+    api: TestClient, owner: Headers, engine: Engine, session: Session, crv: int
+) -> None:
+    publish(engine, respelled("CR-V"))
+    outbox = Outbox()
+    drain(engine, outbox)
+    [recall_id] = [
+        r["id"] for r in api.get(f"/garage/vehicles/{crv}/recalls", headers=owner).json()["recalls"]
+    ]
+    api.patch(
+        f"/garage/vehicles/{crv}/recalls/{recall_id}",
+        json={"status": "fixed", "note": "Done in March"},
+        headers=owner,
+    )
+
+    with Session(engine) as s, s.begin():  # the source corrects the spelling: old row retired
+        s.execute(update(Recall).values(retired_at=func.now()))
+    publish(engine, respelled("CRV"))
+    drain(engine, outbox)
+
+    [kept] = api.get(f"/garage/vehicles/{crv}/recalls", headers=owner).json()["recalls"]
+    assert (kept["status"], kept["note"]) == ("fixed", "Done in March")
+    assert len(outbox.sent) == 1  # only the first announcement

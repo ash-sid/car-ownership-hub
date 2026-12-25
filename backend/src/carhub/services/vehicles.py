@@ -57,7 +57,16 @@ def recalls_for(session: Session, key: VehicleKey, year: int) -> list[Recall]:
         )
         .order_by(Recall.recall_date.desc().nulls_last(), Recall.source, Recall.id)
     )
-    return list(session.scalars(query))
+    # One campaign can be stored under several spellings of the model (see matching.py);
+    # list it once.
+    seen: set[tuple[str, str]] = set()
+    unique = []
+    for recall in session.scalars(query):
+        key_ = (recall.source, recall.campaign_number)
+        if key_ not in seen:
+            seen.add(key_)
+            unique.append(recall)
+    return unique
 
 
 def complaint_summary(
