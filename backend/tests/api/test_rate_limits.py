@@ -7,7 +7,7 @@ import redis
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from carhub.cache import get_cache
+from carhub.cache import Cache, get_cache
 from carhub.config import get_settings
 from carhub.ratelimit import AUTHENTICATED, LOGIN, LOOKUP, REGISTER, VIN, Rule, limit
 from carhub.services import auth
@@ -169,3 +169,48 @@ def test_login_is_limited_per_ip(client: TestClient) -> None:
 
 def test_health_is_not_limited(client: TestClient) -> None:
     assert "X-RateLimit-Limit" not in client.get("/health").headers
+
+
+def test_sign_in_and_sign_up_ignore_the_bearer_token() -> None:
+    by_ip = Rule("by-ip", requests=3, window_seconds=60, by_ip=True)
+    tokens = [{"Authorization": f"Bearer {auth.create_access_token(i).token}"} for i in (1, 2, 3, 4)]
+    with TestClient(_tiny_app(by_ip)) as client:
+        # Four different users, one address: the fourth is stopped.
+        assert [client.get("/ping", headers=h).status_code for h in tokens] == [200, 200, 200, 429]
+
+
+def test_error_responses_carry_the_rate_limit_headers(client: TestClient) -> None:
+    unauthorized = client.get("/garage/vehicles")
+    missing = client.get("/vehicles/lookup", params={"make": "Honda"})  # year is required
+
+    assert unauthorized.status_code == 401
+    assert unauthorized.headers["X-RateLimit-Limit"] == "120"
+    assert missing.status_code == 422
+    assert missing.headers["X-RateLimit-Limit"] == "60"
+
+
+class _Redis6Pipeline:
+    """A pipeline for a Redis that predates ``EXPIRE ... NX`` (it rejects the option)."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def incr(self, key: str) -> None:
+        self.calls.append("incr")
+
+    def expire(self, key: str, seconds: int, **options: bool) -> None:
+        if options:
+            raise redis.ResponseError("syntax error")
+        self.calls.append("expire")
+
+    def execute(self) -> list[int]:
+        return [1, 1]
+
+
+def test_counter_works_on_a_redis_without_expire_nx() -> None:
+    cache = Cache("redis://localhost:1/0")
+    pipeline = _Redis6Pipeline()
+    cache._client.pipeline = lambda: pipeline  # type: ignore[method-assign,assignment]
+
+    assert cache.incr_window("rl:test", 60) == 1
+    assert pipeline.calls == ["incr", "expire"]
