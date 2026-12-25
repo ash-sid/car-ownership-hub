@@ -11,6 +11,9 @@ from sqlalchemy.orm import Session
 from carhub.models import DataQualityAlert, IngestionRun, Job
 from carhub.pipeline.errors import IngestError
 from carhub.services.email import EmailSender
+from carhub.services.notifications import NOTIFY_RECALL
+from carhub.services.reminders import NOTIFY_SERVICE_REMINDER
+from carhub.services.spikes import NOTIFY_COMPLAINT_SPIKE
 
 log = logging.getLogger(__name__)
 
@@ -20,6 +23,26 @@ CHECK_DATA_QUALITY = "check_data_quality"
 # Recalls only ever grow slowly; the complaints file also loses rows to corrections.
 RECALLS_MIN_RATIO = 0.9
 COMPLAINTS_MIN_RATIO = 0.8
+
+# Email jobs that ran out of retries are tried again by the daily check, for this long
+# after they failed: long enough to outlast a mail outage over a weekend, short enough
+# that a job that can never succeed doesn't retry for ever.
+NOTIFY_JOB_TYPES = (NOTIFY_RECALL, NOTIFY_SERVICE_REMINDER, NOTIFY_COMPLAINT_SPIKE)
+NOTIFY_RETRY_WINDOW = timedelta(days=3)
+
+_REQUEUE_FAILED_NOTIFICATIONS = text(
+    """
+    UPDATE jobs j
+    SET status = 'queued', attempts = 0, run_after = now(), finished_at = NULL,
+        locked_by = NULL, locked_until = NULL
+    WHERE j.status = 'failed' AND j.type = ANY(:types)
+      AND j.finished_at > now() - make_interval(secs => :window)
+      AND NOT EXISTS (
+          SELECT 1 FROM jobs other
+          WHERE other.dedupe_key = j.dedupe_key AND other.status IN ('queued', 'running')
+      )
+    """
+)
 
 _PREVIOUS_ROWS = text(
     """
@@ -47,6 +70,22 @@ def check_row_count(conn: Connection, run_id: int, staged_rows: int, min_ratio: 
             f"Source has {staged_rows} rows, but the previous run had {previous} "
             f"(minimum {min_ratio:.0%}); refusing to load."
         )
+
+
+def requeue_failed_notifications(engine: Engine) -> int:
+    """Give email jobs that ran out of retries another round of attempts.
+
+    The alert's row stays un-notified when its job fails, and its unique key stops the
+    scheduled checks queueing it again, so without this the owner is never told. Call it
+    after :func:`run_check`, so the operator has been told about the failure first.
+    Returns how many jobs were requeued.
+    """
+    with engine.begin() as conn:
+        result = conn.execute(
+            _REQUEUE_FAILED_NOTIFICATIONS,
+            {"types": list(NOTIFY_JOB_TYPES), "window": NOTIFY_RETRY_WINDOW.total_seconds()},
+        )
+    return result.rowcount
 
 
 def _problems(
