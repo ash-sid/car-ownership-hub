@@ -10,7 +10,7 @@ export function SignOutButton() {
     router.refresh();
   }
   return (
-    <button onClick={signOut} className="inline-flex min-h-11 items-center whitespace-nowrap px-2 text-sm font-medium text-muted hover:text-ink">
+    <button onClick={signOut} className="inline-flex min-h-11 items-center whitespace-nowrap px-2 text-sm font-medium text-night-muted hover:text-night-ink">
       Sign out
     </button>
   );
