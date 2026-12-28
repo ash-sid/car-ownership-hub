@@ -5,7 +5,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
-from carhub.services import recall_notice
+from carhub.services import communications, recall_notice
 from carhub.services.spikes import LIMITED_HISTORY_NOTE
 
 
@@ -108,6 +108,55 @@ class VehicleQuery(BaseModel):
     model_key: str
 
 
+class CommunicationOut(BaseModel):
+    """A manufacturer program that may pay for a repair (see services/communications.py)."""
+
+    nhtsa_id: int
+    document_id: str
+    kind: Literal["extension", "campaign"]
+    kind_source: Literal["type", "text"] = Field(
+        description="'text' means NHTSA filed it as an ordinary bulletin and we judged it a "
+        "program from its wording, so it may not be one."
+    )
+    excerpt: str
+    communicated_on: date | None
+    added_on: date
+    components: str | None
+    record_url: str = Field(description="NHTSA's PDF of the document; older records may lack it.")
+    search_url: str = Field(description="NHTSA search for the manufacturer's document number.")
+
+    @classmethod
+    def from_program(cls, program: communications.Program) -> "CommunicationOut":
+        return cls(
+            nhtsa_id=program.nhtsa_id,
+            document_id=program.document_id,
+            kind=program.kind,
+            kind_source=program.kind_source,
+            excerpt=program.excerpt,
+            communicated_on=program.communicated_on,
+            added_on=program.added_on,
+            components=program.components,
+            record_url=communications.record_url(
+                program.nhtsa_id, program.communicated_on, program.added_on
+            ),
+            search_url=communications.search_url(program.document_id or str(program.nhtsa_id)),
+        )
+
+
+class OtherCommunicationsOut(BaseModel):
+    """Ordinary repair bulletins, counted rather than listed."""
+
+    total: int = 0
+    by_component: list[ComponentCountOut] = []
+
+    @classmethod
+    def from_view(cls, view: communications.CommunicationsView) -> "OtherCommunicationsOut":
+        return cls(
+            total=view.other_total,
+            by_component=[ComponentCountOut.model_validate(c) for c in view.other_by_component],
+        )
+
+
 class VehicleLookupOut(BaseModel):
     vehicle: VehicleQuery
     recalls: list[RecallOut]
@@ -120,6 +169,11 @@ class VehicleLookupOut(BaseModel):
         default_factory=RecallNoticeOut,
         description="Where to check the exact car, including the maker's own VIN page.",
     )
+    free_repairs: list[CommunicationOut] = Field(
+        default=[],
+        description="Manufacturer programs that may pay for a repair, newest first.",
+    )
+    other_communications: OtherCommunicationsOut = Field(default_factory=OtherCommunicationsOut)
 
 
 class DecodedVinOut(BaseModel):
@@ -143,3 +197,5 @@ class VinRecallsOut(BaseModel):
     vehicle: DecodedVinOut
     recalls: list[RecallOut]
     notice: RecallNoticeOut = Field(default_factory=RecallNoticeOut)
+    free_repairs: list[CommunicationOut] = []
+    other_communications: OtherCommunicationsOut = Field(default_factory=OtherCommunicationsOut)

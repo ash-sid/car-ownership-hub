@@ -4,7 +4,13 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
-from carhub.pipeline import aliases, nhtsa_complaints, nhtsa_recalls, tc_recalls
+from carhub.pipeline import (
+    aliases,
+    nhtsa_communications,
+    nhtsa_complaints,
+    nhtsa_recalls,
+    tc_recalls,
+)
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 
@@ -124,3 +130,44 @@ def test_lookup_notice_is_present_when_the_answer_comes_from_the_cache(client: T
     again = client.get("/vehicles/lookup", params=params).json()
 
     assert len(again["notice"]["vin_checks"]) == 3
+
+
+@pytest.fixture
+def with_communications(engine: Engine) -> None:
+    nhtsa_communications.run(engine, FIXTURES / "nhtsa_communications_sample.txt")
+
+
+@pytest.mark.usefixtures("with_communications")
+def test_lookup_lists_the_possible_free_repair_for_the_infiniti_q50(client: TestClient) -> None:
+    params = {"make": "infiniti", "model": "q50", "year": 2017}
+
+    body = client.get("/vehicles/lookup", params=params).json()
+
+    [program] = body["free_repairs"]
+    assert program["nhtsa_id"] == 11014069
+    assert (program["kind"], program["kind_source"]) == ("extension", "text")
+    assert "turbocharger" in program["excerpt"]
+    assert "*****" not in program["excerpt"]
+    assert program["record_url"] == "https://static.nhtsa.gov/odi/tsbs/2025/MC-11014069-0001.pdf"
+    assert program["search_url"].startswith("https://www.nhtsa.gov/search?q=P4A05")
+    assert body["other_communications"] == {"total": 0, "by_component": []}
+
+
+@pytest.mark.usefixtures("with_communications")
+def test_lookup_returns_the_communications_again_from_the_cache(client: TestClient) -> None:
+    params = {"make": "infiniti", "model": "q50", "year": 2017}
+    first = client.get("/vehicles/lookup", params=params).json()
+
+    second = client.get("/vehicles/lookup", params=params).json()
+
+    assert second["free_repairs"] == first["free_repairs"] != []
+    assert second["other_communications"] == first["other_communications"]
+
+
+@pytest.mark.usefixtures("with_communications")
+def test_lookup_outside_the_covered_years_lists_nothing(client: TestClient) -> None:
+    body = client.get(
+        "/vehicles/lookup", params={"make": "infiniti", "model": "q50", "year": 2019}
+    ).json()
+
+    assert body["free_repairs"] == []
