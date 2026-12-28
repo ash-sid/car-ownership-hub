@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from carhub.api.routers import auth, garage, health, maintenance, vehicles
+from carhub.api.routers import auth, garage, health, maintenance, stats, vehicles
 from carhub.ratelimit import add_rate_limit_headers
 from carhub.services import auth as auth_service
 from carhub.services.vin import VinDecoder
@@ -33,6 +33,7 @@ def create_app() -> FastAPI:
     )
     app.middleware("http")(add_rate_limit_headers)
     app.include_router(health.router)
+    app.include_router(stats.router)
     app.include_router(auth.router)
     app.include_router(garage.router)
     app.include_router(maintenance.router)
