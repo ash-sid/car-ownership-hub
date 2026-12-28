@@ -249,3 +249,16 @@ def test_communications_of_someone_elses_car_are_not_found(
 
     assert api.get(url, headers=stranger).status_code == 404
     assert api.get(url).status_code == 401
+
+
+def test_a_saved_car_counts_its_ordinary_bulletins(
+    api: TestClient, owner: Headers, engine: Engine
+) -> None:
+    _load_communications(engine)
+    car = add(api, owner, make="Honda", model="Accord", year=2003)
+
+    body = api.get(f"/garage/vehicles/{car['id']}/communications", headers=owner).json()
+
+    assert body["free_repairs"] == []
+    assert body["other_communications"]["total"] == 1
+    assert body["other_communications"]["by_component"] == [{"component": "Equipment", "count": 1}]

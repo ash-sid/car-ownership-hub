@@ -543,18 +543,19 @@ in Postgres, around three and a half minutes. It runs weekly and never queues an
 A lookup returns two things from it:
 
 - `free_repairs`: programs that look like they pay for a repair, newest first, with an
-  excerpt and a link to NHTSA's copy of the document.
-- `other_communications`: a count of ordinary repair bulletins, grouped by system. There
-  are hundreds per model year and most describe one dealer repair, so they are counted
-  and not listed.
+  excerpt, a link to NHTSA's copy of the document when it has one (records from before about
+  2021 mostly have no PDF) and a link to an NHTSA search for the document number.
+- `other_communications`: a count of ordinary repair bulletins, grouped by system. A
+  typical model year has dozens and some have over a thousand, and most describe one dealer
+  repair, so they are counted, with the five busiest systems shown, and not listed.
 
 The list is not complete. It only holds what manufacturers filed with NHTSA, and the
 summaries are short. NHTSA types many real extensions as plain service bulletins (the
-Infiniti Q50 turbocharger extension is one), so the pipeline reads the wording too. A record is a free repair when NHTSA types it as a warranty program or a service
-campaign. Otherwise the wording is checked for phrases like "warranty extension",
-"extends the warranty", "special coverage" or "customer satisfaction program", after paperwork
-such as newsletters, claim forms and reimbursement forms has been set aside. A match by wording
-alone is shown as "May be a warranty extension", and every program says to ask a dealer to
+Infiniti Q50 turbocharger extension is one), so the pipeline reads the wording too. Paperwork such as newsletters, claim forms and reimbursement forms is set aside first and never
+shown. A record NHTSA types as a service campaign is a campaign, and one it types as a warranty
+program is a free repair. For everything else the wording is checked for phrases like "warranty
+extension", "extends the warranty", "special coverage" or "customer satisfaction program". A match by
+wording alone is shown as "May be a free-repair program", and every program says to ask a dealer to
 check the VIN, since a program often covers only part of a model year.
 
 If NHTSA has not yet published the new year's file name in January, the loader uses the

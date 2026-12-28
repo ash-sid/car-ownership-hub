@@ -6,7 +6,7 @@ test("a make, model and year lookup shows the Infiniti Q50 turbo warranty extens
   await page.goto("/check?make=Infiniti&model=Q50&year=2017");
 
   await expect(page.getByRole("heading", { name: "Possible free repairs" })).toBeVisible();
-  await expect(page.getByText("May be a warranty extension")).toBeVisible();
+  await expect(page.getByText("May be a free-repair program")).toBeVisible();
   await expect(page.getByText(/turbocharger/).first()).toBeVisible();
   await expect(page.getByText("Ask a dealer to check your VIN.")).toBeVisible();
   await expect(page.getByRole("link", { name: /NHTSA's copy/ })).toHaveAttribute(
@@ -37,5 +37,5 @@ test("a saved Infiniti Q50 shows the program on its car page", async ({ page }) 
   await expect(page).toHaveURL(/\/garage\/\d+$/);
 
   await expect(page.getByRole("heading", { name: "Possible free repairs" })).toBeVisible();
-  await expect(page.getByText("May be a warranty extension")).toBeVisible();
+  await expect(page.getByText("May be a free-repair program")).toBeVisible();
 });

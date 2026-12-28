@@ -3,15 +3,15 @@ import type { OtherCommunications } from "@/lib/types";
 export function OtherBulletins({ data }: { data: OtherCommunications }) {
   if (data.total === 0) return null;
   return (
-    <section aria-label="Other bulletins from the manufacturer">
+    <section>
       <details className="rounded-xl border border-line bg-card p-4">
-        <summary className="cursor-pointer font-serif text-xl font-bold">
-          Other bulletins from the manufacturer
+        <summary className="cursor-pointer">
+          <h2 className="inline font-serif text-xl font-bold">Other bulletins from the manufacturer</h2>
         </summary>
         <p className="mt-3 text-muted">
           NHTSA lists {data.total} repair {data.total === 1 ? "bulletin" : "bulletins"} the
           manufacturer sent its dealers for this model year. Most describe a dealer repair for one
-          fault. The systems they mention most:
+          fault. The five systems they mention most:
         </p>
         <ul className="mt-2 space-y-1 text-sm">
           {data.by_component.map((c) => (

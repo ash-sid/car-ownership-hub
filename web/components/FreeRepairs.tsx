@@ -4,7 +4,7 @@ const VISIBLE = 5;
 
 function label(item: Communication): string {
   if (item.kind === "campaign") return "Service campaign";
-  return item.kind_source === "text" ? "May be a warranty extension" : "Warranty extension";
+  return item.kind_source === "text" ? "May be a free-repair program" : "Warranty extension";
 }
 
 function Program({ item }: { item: Communication }) {
@@ -21,6 +21,7 @@ function Program({ item }: { item: Communication }) {
       </div>
       <p className="mt-3">{item.excerpt}</p>
       <p className="mt-2 text-sm font-semibold">Ask a dealer to check your VIN.</p>
+      <p className="text-sm text-muted">Older records often have no PDF. The search link works for those.</p>
       <div className="mt-1 flex flex-wrap gap-x-5">
         <a
           href={item.record_url}
@@ -29,7 +30,7 @@ function Program({ item }: { item: Communication }) {
           className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline"
         >
           Read NHTSA&apos;s copy (PDF)
-          <span className="sr-only"> (opens in a new tab)</span>
+          <span className="sr-only"> of {item.document_id || item.nhtsa_id} (opens in a new tab)</span>
         </a>
         <a
           href={item.search_url}
@@ -38,7 +39,7 @@ function Program({ item }: { item: Communication }) {
           className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline"
         >
           Search NHTSA for this document
-          <span className="sr-only"> (opens in a new tab)</span>
+          <span className="sr-only"> {item.document_id || item.nhtsa_id} (opens in a new tab)</span>
         </a>
       </div>
     </article>

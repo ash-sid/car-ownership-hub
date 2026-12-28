@@ -35,9 +35,9 @@ describe("FreeRepairs", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("says a wording-derived extension only may be one", () => {
+  it("says a wording-derived program only may be one", () => {
     render(<FreeRepairs items={[q50]} />);
-    expect(screen.getByText("May be a warranty extension")).toBeInTheDocument();
+    expect(screen.getByText("May be a free-repair program")).toBeInTheDocument();
     expect(screen.queryByText("Warranty extension")).not.toBeInTheDocument();
   });
 
@@ -59,7 +59,7 @@ describe("FreeRepairs", () => {
     const pdf = screen.getByRole("link", { name: /NHTSA's copy/ });
     expect(pdf).toHaveAttribute("href", q50.record_url);
     expect(pdf).toHaveAttribute("target", "_blank");
-    expect(within(pdf).getByText("(opens in a new tab)")).toBeInTheDocument();
+    expect(within(pdf).getByText(/opens in a new tab/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Search NHTSA/ })).toHaveAttribute("href", q50.search_url);
     expect(screen.getByText(/Ask a dealer to check your VIN/)).toBeInTheDocument();
     expect(screen.getByText(/Manufacturers file these with NHTSA/)).toBeInTheDocument();
