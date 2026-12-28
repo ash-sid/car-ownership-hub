@@ -70,6 +70,7 @@ def test_matched_recall_includes_details_and_match_time(
     assert recall["official_url"] == "https://www.nhtsa.gov/recalls?nhtsaId=23V123000"
     assert "already been repaired" in body["notice"]["disclaimer"]
     assert body["notice"]["vin_checks"][0]["url"] == "https://www.nhtsa.gov/recalls"
+    assert body["notice"]["vin_checks"][1]["url"] == "https://www.toyota.com/recall/"
 
 
 def test_ingest_matches_new_recalls_to_saved_vehicles(

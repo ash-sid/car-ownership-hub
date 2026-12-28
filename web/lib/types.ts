@@ -40,6 +40,7 @@ export interface VehicleLookup {
   recalls: Recall[];
   complaints: ComplaintSummary;
   complaint_spikes: ComplaintSpike[];
+  notice: RecallNotice;
 }
 
 export interface DecodedVin {

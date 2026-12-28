@@ -50,6 +50,15 @@ class RecallNoticeOut(BaseModel):
         VinCheckOut.model_validate(check) for check in recall_notice.VIN_CHECKS
     ]
 
+    @classmethod
+    def for_make(cls, make_key: str) -> "RecallNoticeOut":
+        """The notice with the maker's own VIN page added, when we know it."""
+        return cls(
+            vin_checks=[
+                VinCheckOut.model_validate(check) for check in recall_notice.notice_checks(make_key)
+            ]
+        )
+
 
 class ComponentCountOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -106,6 +115,10 @@ class VehicleLookupOut(BaseModel):
     complaint_spikes: list[ComplaintSpikeOut] = Field(
         description="Complaint spikes in the last 12 finished months, newest first. "
         "A spike is a rise in reports, not a confirmed defect."
+    )
+    notice: RecallNoticeOut = Field(
+        default_factory=RecallNoticeOut,
+        description="Where to check the exact car, including the maker's own VIN page.",
     )
 
 

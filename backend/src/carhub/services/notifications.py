@@ -243,7 +243,7 @@ def build_recall_email(
         lines += [*_describe(group), ""]
 
     lines += [recall_notice.DISCLAIMER, ""]
-    for check in recall_notice.VIN_CHECKS:
+    for check in recall_notice.notice_checks(vehicle.make_key):
         lines.append(f"- {check.label}: {check.how}")
         if check.url:  # on its own line, so mail clients link it cleanly
             lines.append(f"  {check.url}")
