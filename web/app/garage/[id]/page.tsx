@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CarTabs, TABS, type TabId } from "@/components/CarTabs";
 import { DeleteVehicleButton } from "@/components/DeleteVehicleButton";
+import { FreeRepairs } from "@/components/FreeRepairs";
+import { OtherBulletins } from "@/components/OtherBulletins";
 import { GarageRecalls } from "@/components/GarageRecalls";
 import { MaintenanceTab } from "@/components/MaintenanceTab";
 import { OdometerTab } from "@/components/OdometerTab";
@@ -16,6 +18,7 @@ import {
   type ServiceLog,
   type ServiceType,
   type Vehicle,
+  type VehicleCommunications,
   type VehicleRecalls,
 } from "@/lib/types";
 
@@ -23,15 +26,20 @@ export const metadata = { title: "Your car | Car Ownership Hub" };
 
 
 type TabData =
-  | { tab: "recalls"; recalls: VehicleRecalls }
+  | { tab: "recalls"; recalls: VehicleRecalls; communications: VehicleCommunications }
   | { tab: "maintenance"; status: Maintenance; logs: ServiceLog[]; types: ServiceType[] }
   | { tab: "odometer"; readings: OdometerReading[] }
   | { tab: "complaints"; spikes: ComplaintSpike[] };
 
 async function loadTab(tab: TabId, base: string): Promise<TabData> {
   switch (tab) {
-    case "recalls":
-      return { tab, recalls: await serverApi<VehicleRecalls>(`${base}/recalls`) };
+    case "recalls": {
+      const [recalls, communications] = await Promise.all([
+        serverApi<VehicleRecalls>(`${base}/recalls`),
+        serverApi<VehicleCommunications>(`${base}/communications`),
+      ]);
+      return { tab, recalls, communications };
+    }
     case "maintenance": {
       const [status, logs, types] = await Promise.all([
         serverApi<Maintenance>(`${base}/maintenance`),
@@ -50,7 +58,13 @@ async function loadTab(tab: TabId, base: string): Promise<TabData> {
 function renderTab(id: number, d: TabData) {
   switch (d.tab) {
     case "recalls":
-      return <GarageRecalls vehicleId={id} initial={d.recalls.recalls} notice={d.recalls.notice} />;
+      return (
+        <div className="space-y-10">
+          <GarageRecalls vehicleId={id} initial={d.recalls.recalls} notice={d.recalls.notice} />
+          <FreeRepairs items={d.communications.free_repairs} />
+          <OtherBulletins data={d.communications.other_communications} />
+        </div>
+      );
     case "maintenance":
       return <MaintenanceTab vehicleId={id} status={d.status} logs={d.logs} types={d.types} />;
     case "odometer":

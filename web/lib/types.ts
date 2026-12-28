@@ -54,6 +54,11 @@ export interface OtherCommunications {
   by_component: { component: string; count: number }[];
 }
 
+export interface VehicleCommunications {
+  free_repairs: Communication[];
+  other_communications: OtherCommunications;
+}
+
 export interface VehicleLookup {
   vehicle: { make: string; model: string; year: number; make_key: string; model_key: string };
   recalls: Recall[];

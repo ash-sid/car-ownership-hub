@@ -17,13 +17,21 @@ from carhub.schemas.garage import (
     OdometerIn,
     OdometerOut,
     RecallRefOut,
+    VehicleCommunicationsOut,
     VehicleCreate,
     VehicleOut,
     VehicleRecallsOut,
     VehicleUpdate,
 )
-from carhub.schemas.vehicles import ComplaintSpikeOut, RecallNoticeOut, RecallOut
-from carhub.services import garage, matching, recall_pairing, spikes
+from carhub.schemas.vehicles import (
+    CommunicationOut,
+    ComplaintSpikeOut,
+    OtherCommunicationsOut,
+    RecallNoticeOut,
+    RecallOut,
+)
+from carhub.services import communications, garage, matching, recall_pairing, spikes
+from carhub.services.vehicles import VehicleKey
 from carhub.services.vin import (
     InvalidVinError,
     VinDecoder,
@@ -205,6 +213,20 @@ def vehicle_complaint_spikes(
         session, vehicle.make_key, vehicle.model_key, vehicle.model_year, today
     )
     return [ComplaintSpikeOut.model_validate(s) for s in recent]
+
+
+@router.get("/vehicles/{vehicle_id}/communications", responses=NOT_FOUND)
+def vehicle_communications(vehicle: OwnedVehicle, session: DbSession) -> VehicleCommunicationsOut:
+    """Manufacturer programs (warranty extensions, service campaigns) that may pay for a
+    repair on this car, newest first, plus a count of the other bulletins. A program's
+    wording decides whether it applies to a given VIN; a dealer can check."""
+    programs = communications.programs_for(
+        session, VehicleKey(vehicle.make_key, vehicle.model_key), vehicle.model_year
+    )
+    return VehicleCommunicationsOut(
+        free_repairs=[CommunicationOut.from_program(p) for p in programs.free_repairs],
+        other_communications=OtherCommunicationsOut.from_view(programs),
+    )
 
 
 @router.patch("/vehicles/{vehicle_id}", responses=NOT_FOUND)

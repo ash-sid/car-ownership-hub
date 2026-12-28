@@ -1,11 +1,13 @@
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from carhub.models import OdometerReading
+from carhub.pipeline import nhtsa_communications
 
 Headers = dict[str, str]
 
@@ -200,3 +202,50 @@ def test_a_line_break_in_a_nickname_is_flattened(api: TestClient, owner: Headers
         f"/garage/vehicles/{vehicle['id']}", json={"nickname": "a\nb"}, headers=owner
     ).json()
     assert renamed["nickname"] == "a b"
+
+
+def _load_communications(engine: Engine) -> None:
+    nhtsa_communications.run(
+        engine,
+        Path(__file__).resolve().parent.parent / "fixtures" / "nhtsa_communications_sample.txt",
+    )
+
+
+def test_a_saved_car_lists_its_possible_free_repairs(
+    api: TestClient, owner: Headers, engine: Engine
+) -> None:
+    _load_communications(engine)
+    car = add(api, owner, make="Infiniti", model="Q50", year=2017)
+
+    response = api.get(f"/garage/vehicles/{car['id']}/communications", headers=owner)
+
+    assert response.status_code == 200
+    body = response.json()
+    [program] = body["free_repairs"]
+    assert (program["nhtsa_id"], program["kind"], program["kind_source"]) == (
+        11014069,
+        "extension",
+        "text",
+    )
+    assert body["other_communications"] == {"total": 0, "by_component": []}
+
+
+def test_a_saved_car_with_no_matches_gets_empty_lists(
+    api: TestClient, owner: Headers, engine: Engine
+) -> None:
+    _load_communications(engine)
+    car = add(api, owner, make="Infiniti", model="Q50", year=2019)
+
+    body = api.get(f"/garage/vehicles/{car['id']}/communications", headers=owner).json()
+
+    assert body == {"free_repairs": [], "other_communications": {"total": 0, "by_component": []}}
+
+
+def test_communications_of_someone_elses_car_are_not_found(
+    api: TestClient, owner: Headers, stranger: Headers
+) -> None:
+    car = add(api, owner, make="Infiniti", model="Q50", year=2017)
+    url = f"/garage/vehicles/{car['id']}/communications"
+
+    assert api.get(url, headers=stranger).status_code == 404
+    assert api.get(url).status_code == 401
