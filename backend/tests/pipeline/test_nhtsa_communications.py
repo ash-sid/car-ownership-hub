@@ -4,6 +4,7 @@ import logging
 from datetime import date
 from pathlib import Path
 
+import httpx
 import pytest
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
@@ -242,3 +243,68 @@ def test_a_fresh_file_logs_no_warning(engine: Engine, caplog: pytest.LogCaptureF
         nhtsa_communications.warn_if_stale(engine, date(2025, 3, 1))
 
     assert not caplog.records
+
+
+def test_every_component_of_a_communication_is_kept(
+    engine: Engine, session: Session, tmp_path: Path
+) -> None:
+    lines = FIXTURE.read_text(encoding="utf-8").splitlines()
+    q50 = [ln for ln in lines if ln.startswith(str(Q50_ID)) and "\tQ50\t201" in ln]
+    fields = q50[1].split("\t")
+    fields[10] = "POWER TRAIN"
+    q50[1] = "\t".join(fields)
+    path = tmp_path / "multi.txt"
+    path.write_text("\n".join(q50) + "\n", encoding="utf-8", newline="")
+
+    nhtsa_communications.run(engine, path)
+    nhtsa_communications.run(engine, path)
+
+    comm = session.scalars(select(Communication)).one()
+    assert comm.components == "ENGINE | POWER TRAIN"
+
+
+class _FakeDownload:
+    def __init__(self, missing: set[str]) -> None:
+        self.missing = missing
+        self.asked: list[str] = []
+
+    def __call__(self, url: str, dest: Path) -> Path:
+        self.asked.append(url.rsplit("_", 1)[1])
+        if url.rsplit("_", 1)[1] in self.missing:
+            request = httpx.Request("GET", url)
+            raise httpx.HTTPStatusError(
+                "missing", request=request, response=httpx.Response(404, request=request)
+            )
+        return dest
+
+
+def test_a_new_year_without_its_file_yet_falls_back_to_the_previous_name(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
+    fake = _FakeDownload({"2025-2027.zip"})
+    monkeypatch.setattr(nhtsa_communications, "download", fake)
+
+    with caplog.at_level(logging.WARNING, logger="carhub.pipeline.nhtsa_communications"):
+        paths = nhtsa_communications._download_chunks(tmp_path, date(2027, 1, 2))
+
+    assert fake.asked[-2:] == ["2025-2027.zip", "2025-2026.zip"]
+    assert len(paths) == 5
+    assert any("not published yet" in r.getMessage() for r in caplog.records)
+
+
+def test_a_missing_older_file_is_still_an_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(nhtsa_communications, "download", _FakeDownload({"2015-2019.zip"}))
+
+    with pytest.raises(httpx.HTTPStatusError):
+        nhtsa_communications._download_chunks(tmp_path, date(2027, 1, 2))
+
+
+def test_a_missing_newest_file_within_the_first_year_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(nhtsa_communications, "download", _FakeDownload({"2025-2026.zip"}))
+
+    with pytest.raises(httpx.HTTPStatusError):
+        nhtsa_communications._download_chunks(tmp_path, date(2026, 6, 1))

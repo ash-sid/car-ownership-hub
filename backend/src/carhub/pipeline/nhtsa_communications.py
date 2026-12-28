@@ -37,6 +37,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import TextIO
 
+import httpx
 from sqlalchemy import Connection, Engine, text
 
 from carhub.config import get_settings
@@ -163,9 +164,9 @@ _STAGING_COLUMNS = (
     "model_year",
 )
 
-# The communication columns are only filled on the first line of each communication in a
-# run of lines: the summary can be several kilobytes, and a bulletin that covers many
-# vehicles repeats on every one of its lines.
+# The communication columns, except components, are only filled on the first line of each
+# communication in a run of lines: the summary can be several kilobytes, and a bulletin
+# that covers many vehicles or components repeats on every one of its lines.
 _CREATE_STAGING = """
 CREATE TEMP TABLE stg_communications (
     nhtsa_id bigint NOT NULL,
@@ -194,8 +195,14 @@ WITH upserted AS (
     )
     SELECT DISTINCT ON (s.nhtsa_id)
         s.nhtsa_id, s.document_id, s.campaign_id, s.communicated_on, s.added_on, s.raw_type,
-        s.kind, s.kind_source, s.components, s.summary
+        s.kind, s.kind_source, comp.components, s.summary
     FROM stg_communications s
+    JOIN (
+        -- A communication has one line per component; keep them all, in a stable order.
+        SELECT nhtsa_id, string_agg(DISTINCT components, ' | ' ORDER BY components) AS components
+        FROM stg_communications
+        GROUP BY nhtsa_id
+    ) comp ON comp.nhtsa_id = s.nhtsa_id
     WHERE s.summary IS NOT NULL
     ORDER BY s.nhtsa_id, s.added_on DESC, length(s.summary) DESC
     ON CONFLICT (nhtsa_id) DO UPDATE SET
@@ -290,7 +297,8 @@ class _Stager:
         model = clean_name(tidy_model(row.model))
         vehicle = (make, model, name_key(make), name_key(model), row.model_year)
         if row.nhtsa_id == self._last_id:
-            return (row.nhtsa_id, *(None,) * 9, *vehicle)
+            # Only the component differs between the lines of one communication.
+            return (row.nhtsa_id, *(None,) * 7, row.components, None, *vehicle)
         self._last_id = row.nhtsa_id
         summary = repair_text(row.summary)
         result = classify(row.raw_type, summary)
@@ -360,6 +368,25 @@ def warn_if_stale(engine: Engine, today: date) -> None:
         )
 
 
+def _download_chunks(folder: Path, today: date) -> list[Path]:
+    """Download every chunk. If NHTSA has not yet published the new year's file name (it
+    moves on at the start of a year), use the previous end year's file and say so."""
+    urls = chunk_urls(today)
+    paths = []
+    for url in urls[:-1]:
+        paths.append(download(url, folder / url.rsplit("/", 1)[1]))
+    newest = urls[-1]
+    try:
+        paths.append(download(newest, folder / newest.rsplit("/", 1)[1]))
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != 404 or today.year <= NEWEST_CHUNK_START + 1:
+            raise
+        fallback = chunk_urls(date(today.year - 1, 1, 1))[-1]
+        log.warning("%s is not published yet; using %s", newest, fallback)
+        paths.append(download(fallback, folder / fallback.rsplit("/", 1)[1]))
+    return paths
+
+
 def _all_rows(stack: ExitStack, paths: list[Path], skipped: SkipCounter) -> Iterator[CommRow]:
     for path in paths:
         yield from parse(open_flat_file(stack, path), skipped)
@@ -375,8 +402,7 @@ def run(engine: Engine, file: Path | None = None) -> RunStats:
         if file is not None:
             paths = [file]
         else:
-            folder = get_settings().data_dir / "nhtsa"
-            paths = [download(url, folder / url.rsplit("/", 1)[1]) for url in chunk_urls(today)]
+            paths = _download_chunks(get_settings().data_dir / "nhtsa", today)
         skipped = SkipCounter()
         with ExitStack() as stack, engine.begin() as conn:
             load_communications(

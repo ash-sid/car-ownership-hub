@@ -38,7 +38,7 @@ ADMIN_PATTERNS = (
     r"\bwarranty claim\b",
     r"\bclaims? (?:changes?|system)\b",
     r"\blabou?r (?:allowance|time)s? (?:schedule|guide)\b",
-    r"\bself-authori[sz]ed\b",
+    r"\bself[- ]authori[sz]ed\b",
     r"\bgoodwill program guidelines?\b",
     r"\bwarranty guidelines?\b",
     r"\balternate transportation\b",
@@ -63,9 +63,19 @@ EXTENSION_PATTERNS = (
     r"\bext(?:ended)? ltd wty\b",
 )
 
+# Wording that mentions an extended warranty without announcing one: guidance that a paid
+# extended warranty does not apply, options for buying one, or a note that wording was
+# removed from a letter. Checked before EXTENSION_PATTERNS.
+NOT_AN_EXTENSION_PATTERNS = (
+    r"\bextended warranty (?:does not|options?|verbiage|contracts?|plans?)\b",
+    r"\b(?:vip|paid|purchased|optional) extended warranty\b",
+    r"\bany applicable (?:active )?extended warranty\b",
+)
+
 _ADMIN = re.compile("|".join(ADMIN_PATTERNS), re.IGNORECASE)
 _ADMIN_WARRANTY = re.compile("|".join((*ADMIN_PATTERNS, *ADMIN_WHEN_TYPED_WARRANTY)), re.IGNORECASE)
 _EXTENSION = re.compile("|".join(EXTENSION_PATTERNS), re.IGNORECASE)
+_NOT_EXTENSION = re.compile("|".join(NOT_AN_EXTENSION_PATTERNS), re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -91,6 +101,7 @@ def classify(raw_type: str, summary: str) -> Classification:
         return Classification("campaign", "type")
     if _ADMIN.search(admin_head):
         return Classification("admin", "text")
-    if _EXTENSION.search(text[:EXTENSION_CHARS]):
+    head = text[:EXTENSION_CHARS]
+    if _EXTENSION.search(_NOT_EXTENSION.sub(" ", head)):
         return Classification("extension", "text")
     return Classification("bulletin", "type")

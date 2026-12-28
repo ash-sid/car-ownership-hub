@@ -375,6 +375,30 @@ CASES = [
         "text",
     ),
     (10082088, BULLETIN, "MERITOR EXTENDED COVERAGE CLAIM CHANGES", "admin", "text"),
+    # Found by the PR review: "extended warranty" wording that is not a program.
+    (
+        10087305,
+        BULLETIN,
+        "VOLVO GOODWILL ASSISTANCE: REQUESTS FOR GOODWILL ASSISTANCE ... VIP EXTENDED "
+        "WARRANTY DOES NOT APPLY ...",
+        "bulletin",
+        "type",
+    ),
+    (10230675, BULLETIN, "NEW EXTENDED WARRANTY OPTIONS \u2013TOWING", "bulletin", "type"),
+    (
+        11022496,
+        BULLETIN,
+        "Letter updated; any applicable active Extended Warranty verbiage was removed",
+        "bulletin",
+        "type",
+    ),
+    (
+        10216757,
+        BULLETIN,
+        'MINI "Enhanced" dealer self authorized (DSA)K goodwill program',
+        "admin",
+        "text",
+    ),
 ]
 
 

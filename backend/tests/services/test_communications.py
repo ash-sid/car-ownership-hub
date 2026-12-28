@@ -187,3 +187,35 @@ def test_search_url_escapes_the_document_number() -> None:
     assert communications.search_url("P4A05, P4A06") == (
         "https://www.nhtsa.gov/search?q=P4A05%2C%20P4A06"
     )
+
+
+def test_generic_document_labels_do_not_merge_different_programs(session: Session) -> None:
+    # Real case: Honda Civic 2008 has several extensions all filed as "Service Bulletin".
+    for nhtsa_id in (1, 2, 3):
+        _add(session, nhtsa_id, document_id="Service Bulletin")
+    _add(session, 4, document_id="Customer Letter")
+
+    view = communications.programs_for(session, Q50, 2017)
+
+    assert {p.nhtsa_id for p in view.free_repairs} == {1, 2, 3, 4}
+
+
+def test_a_specific_document_number_still_merges_filings_case_insensitively(
+    session: Session,
+) -> None:
+    _add(session, 1, document_id="p4a05", communicated_on=date(2025, 1, 1))
+    _add(session, 2, document_id="P4A05", communicated_on=date(2025, 2, 1))
+
+    assert [p.nhtsa_id for p in communications.programs_for(session, Q50, 2017).free_repairs] == [2]
+
+
+def test_a_bulletin_filed_under_two_systems_is_counted_under_both(session: Session) -> None:
+    _add(session, 1, kind="bulletin", components="POWER TRAIN | FUEL SYSTEM, OTHER:STORAGE")
+
+    view = communications.programs_for(session, Q50, 2017)
+
+    assert view.other_total == 1
+    assert {(c.component, c.count) for c in view.other_by_component} == {
+        ("Power Train", 1),
+        ("Fuel System, Other", 1),
+    }

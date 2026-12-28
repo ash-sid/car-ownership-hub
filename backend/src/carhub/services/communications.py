@@ -58,9 +58,28 @@ class CommunicationsView:
     other_by_component: list[ComponentCount] = field(default_factory=list)
 
 
-def _top_component(components: str | None) -> str:
-    head = (components or "").split(":", 1)[0].strip()
-    return head.title() if head else UNKNOWN_COMPONENT
+COMPONENT_SEPARATOR = " | "
+
+
+def _top_components(components: str | None) -> set[str]:
+    """The systems a communication is filed under: the text before the first ":" of each
+    component (the loader joins a communication's components with ``COMPONENT_SEPARATOR``)."""
+    names = {
+        part.split(":", 1)[0].strip().title()
+        for part in (components or "").split(COMPONENT_SEPARATOR)
+    }
+    names.discard("")
+    return names or {UNKNOWN_COMPONENT}
+
+
+def _program_key(comm: Communication) -> str:
+    """Which filings are the same program. A manufacturer files one program under several
+    NHTSA ids, but also files unrelated programs under a generic document label such as
+    "Service Bulletin" or "Customer Letter". Only an id with a digit in it names one."""
+    for candidate in (comm.campaign_id, comm.document_id):
+        if candidate and any(ch.isdigit() for ch in candidate):
+            return candidate.strip().upper()
+    return str(comm.nhtsa_id)
 
 
 def programs_for(session: Session, key: VehicleKey, year: int) -> CommunicationsView:
@@ -92,7 +111,7 @@ def programs_for(session: Session, key: VehicleKey, year: int) -> Communications
         if comm.kind in FREE_REPAIR_KINDS:
             # A manufacturer often files one program several times (revisions, one
             # filing per model line). Rows arrive newest first, so the first one wins.
-            program_key = comm.campaign_id or comm.document_id or str(comm.nhtsa_id)
+            program_key = _program_key(comm)
             if program_key in seen:
                 continue
             seen.add(program_key)
@@ -110,8 +129,8 @@ def programs_for(session: Session, key: VehicleKey, year: int) -> Communications
             )
         else:
             other += 1
-            name = _top_component(comm.components)
-            counts[name] = counts.get(name, 0) + 1
+            for name in _top_components(comm.components):
+                counts[name] = counts.get(name, 0) + 1
 
     top = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:MAX_COMPONENT_GROUPS]
     return CommunicationsView(
