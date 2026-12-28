@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Car Ownership Hub: a tour</title>
+  <meta name="description" content="A tour of Car Ownership Hub, a full-stack app that checks a car against NHTSA and Transport Canada recalls and owner complaints, and emails you when something new turns up.">
+  <meta property="og:title" content="Car Ownership Hub">
+  <meta property="og:description" content="Check a car for safety recalls and owner complaints, and get emailed when something new turns up.">
+  <meta property="og:image" content="img/home.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#tour">Skip to the tour</a>
+  <header class="bar">
+    <div class="wrap bar-row">
+      <span class="brand">Car Ownership Hub</span>
+      <nav aria-label="Page">
+        <a href="#tour">Tour</a>
+        <a href="#built">How it's built</a>
+        <a href="#run">Run it</a>
+        <a class="btn small" href="https://github.com/ash-sid/car-ownership-hub">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <h1>Did anyone tell you about that <span class="hot">recall?</span></h1>
+        <p class="lead">
+          Manufacturers send recall notices to a car's first registered owner, so people who buy
+          second-hand often never hear about them. Car Ownership Hub checks a car against NHTSA and
+          Transport Canada recalls and the complaints owners have filed, and emails you when
+          something new affects a car you saved.
+        </p>
+        <p class="cta">
+          <a class="btn" href="#tour">Take the tour</a>
+          <a class="btn ghost" href="https://github.com/ash-sid/car-ownership-hub">Read the code</a>
+        </p>
+        <p class="note">
+          This page is a tour with screenshots from the running app. A hosted copy you can click
+          through is planned. Until then the whole thing starts with one command, shown
+          <a href="#run">below</a>.
+        </p>
+      </div>
+    </section>
+
+    <section class="numbers" aria-label="Size of the data">
+      <div class="wrap grid3">
+        <div><b>270,000</b><span>recalls loaded</span></div>
+        <div><b>2.2 million</b><span>owner complaints loaded</span></div>
+        <div><b>US and Canada</b><span>recall sources</span></div>
+      </div>
+      <p class="wrap fine">Counts from the author's own database, December 2026.</p>
+    </section>
+
+    <section id="tour" class="wrap tour">
+      <h2>The tour</h2>
+
+      <figure class="shot">
+        <img src="img/home.png" width="1280" height="800" alt="The home page: a dark banner with the headline, a VIN search box, and three counts below it">
+        <figcaption>
+          <h3>Look up a car without an account</h3>
+          <p>Enter a VIN, or a make, model and year. A lookup takes about a minute and needs no sign-up.</p>
+        </figcaption>
+      </figure>
+
+      <figure class="shot">
+        <img src="img/results.png" width="1280" height="800" alt="Results for a 2003 Honda Accord: 24 recalls may apply, with the first one open in full" loading="lazy">
+        <figcaption>
+          <h3>Recalls from both countries, matched to the exact car</h3>
+          <p>
+            A VIN is decoded to the car's make, model and year, then matched to recalls. The same
+            campaign often appears under different names in the US and Canadian files, so it is
+            listed once, with a note saying where else it was published.
+          </p>
+        </figcaption>
+      </figure>
+
+      <figure class="shot">
+        <img src="img/garage-car.png" width="1280" height="800" alt="A saved car, 'Daily Accord', showing its recalls and tabs for maintenance, odometer and complaints" loading="lazy">
+        <figcaption>
+          <h3>A garage for the cars you own</h3>
+          <p>
+            With a free account you can save cars and mark each recall as needing attention, fixed
+            or not applicable. Your note and status carry over if a recall is later re-listed under
+            a corrected model name.
+          </p>
+        </figcaption>
+      </figure>
+
+      <figure class="shot">
+        <img src="img/maintenance.png" width="1280" height="900" alt="Two tracked services: an oil change that is on track and a tire rotation that is overdue" loading="lazy">
+        <figcaption>
+          <h3>Service reminders by date or by kilometres</h3>
+          <p>
+            Track an oil change or any other service, log it when it's done, and see what is due.
+            Whichever limit comes first counts. The app emails you when a service is due soon.
+          </p>
+        </figcaption>
+      </figure>
+
+      <figure class="shot">
+        <img src="img/settings.png" width="1280" height="800" alt="Email settings with switches for all emails, recall alerts, service reminders and complaint spikes" loading="lazy">
+        <figcaption>
+          <h3>You choose which emails you get</h3>
+          <p>
+            Recall alerts, service reminders and complaint-spike warnings each have a switch, and
+            there is one more to turn everything off. A recall that arrives while its switch is off
+            is included in the next recall email after you turn it back on.
+          </p>
+        </figcaption>
+      </figure>
+
+      <figure class="shot phone">
+        <img src="img/mobile-home.png" width="390" height="844" alt="The home page on a phone, with the search box fitting the screen" loading="lazy">
+        <figcaption>
+          <h3>It works on a phone</h3>
+          <p>
+            The layout is checked at 320 pixels wide by an automated browser test, so nothing
+            scrolls sideways.
+          </p>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section id="built" class="built">
+      <div class="wrap">
+        <h2>How it's built</h2>
+        <p class="lead2">
+          It is a full-stack project with the unglamorous parts included: data that arrives messy,
+          jobs that must not send an email twice, and tests that run against a real database.
+        </p>
+        <div class="cards">
+          <article>
+            <h3>Data pipelines</h3>
+            <p>
+              Three public files (NHTSA recalls, NHTSA complaints and Transport Canada recalls) are
+              downloaded, checked against the previous run for suspicious drops in row count, and
+              loaded with Postgres <code>COPY</code> and upserts, so reruns are safe.
+            </p>
+          </article>
+          <article>
+            <h3>Matching names across sources</h3>
+            <p>
+              The two countries spell models differently. A rules and alias layer maps them to one
+              name, and a pairing step recognises when a US and a Canadian recall are the same campaign.
+            </p>
+          </article>
+          <article>
+            <h3>A job queue in Postgres</h3>
+            <p>
+              A worker takes jobs with <code>SKIP LOCKED</code>. A recall match and the email job
+              for it are written in one transaction, so a crash can't lose an alert or queue it twice.
+            </p>
+          </article>
+          <article>
+            <h3>FastAPI and Next.js</h3>
+            <p>
+              The API uses SQLAlchemy 2, Alembic migrations, a Redis cache and per-IP rate limits.
+              The browser only talks to Next.js, which keeps the login token in an httpOnly cookie
+              and forwards an allow-list of API paths.
+            </p>
+          </article>
+          <article>
+            <h3>Tested, and checked in CI</h3>
+            <p>
+              Hundreds of backend tests run against a real Postgres, plus unit tests for the front
+              end and browser tests that drive the full Docker stack. GitHub Actions runs all of
+              them on every pull request.
+            </p>
+          </article>
+          <article>
+            <h3>An honest list of what broke</h3>
+            <p>
+              The README has a section on bugs found and fixed along the way, from a complaints file
+              whose columns changed under it to recalls that were being counted twice.
+            </p>
+          </article>
+        </div>
+        <p class="more"><a href="https://github.com/ash-sid/car-ownership-hub#architecture">See the architecture diagram in the README</a></p>
+      </div>
+    </section>
+
+    <section id="run" class="wrap run">
+      <h2>Run it yourself</h2>
+      <p>You need Docker Desktop. Then:</p>
+      <pre><code>git clone https://github.com/ash-sid/car-ownership-hub
+cd car-ownership-hub
+cp .env.example .env     # set POSTGRES_PASSWORD and AUTH_SECRET
+docker compose up -d --build</code></pre>
+      <p>
+        The app is at <code>http://localhost:3000</code> and captured email at
+        <code>http://localhost:8025</code>. On first start the worker downloads the public data,
+        which takes a few minutes. The README covers loading a smaller slice of the complaints file.
+      </p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap">
+      <p>
+        <a href="https://github.com/ash-sid/car-ownership-hub">Source on GitHub</a> · MIT license ·
+        Data from NHTSA and Transport Canada, with thanks. Not affiliated with either.
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

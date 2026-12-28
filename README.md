@@ -21,6 +21,8 @@ Behind it are the data pipelines, background jobs, recall emails, complaint-spik
 a Redis cache, rate limits and data checks. It can be shared from one machine through a
 Cloudflare Tunnel.
 
+A tour with screenshots is at https://ash-sid.github.io/car-ownership-hub/.
+
 ![The home page](docs/images/home.png)
 
 ## Architecture
