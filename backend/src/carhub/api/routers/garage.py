@@ -22,7 +22,7 @@ from carhub.schemas.garage import (
     VehicleRecallsOut,
     VehicleUpdate,
 )
-from carhub.schemas.vehicles import ComplaintSpikeOut, RecallOut
+from carhub.schemas.vehicles import ComplaintSpikeOut, RecallNoticeOut, RecallOut
 from carhub.services import garage, matching, recall_pairing, spikes
 from carhub.services.vin import (
     InvalidVinError,
@@ -157,6 +157,7 @@ def vehicle_recalls(
     all_recalls = [recall for recall, _ in matched]
     return VehicleRecallsOut(
         vehicle_id=vehicle.id,
+        notice=RecallNoticeOut.for_make(vehicle.make_key),
         recalls=[
             _matched_recall_out(recall, match, all_recalls)
             for recall, match in matched

@@ -92,6 +92,7 @@ def test_vin_recalls_lists_recalls_for_the_decoded_vehicle(
     assert "already been repaired" in body["notice"]["disclaimer"]
     assert [c["url"] for c in body["notice"]["vin_checks"]] == [
         "https://www.nhtsa.gov/recalls",
+        "https://owners.honda.com/service-maintenance/recalls",
         None,
     ]
 

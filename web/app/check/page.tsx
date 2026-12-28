@@ -61,6 +61,7 @@ async function load(q: Awaited<Params>): Promise<View> {
         name: `${year} ${lookup.vehicle.make} ${lookup.vehicle.model}`,
         recalls: lookup.recalls,
         lookup,
+        notice: lookup.notice,
         warnings: [],
         save: { make, model, year },
       };

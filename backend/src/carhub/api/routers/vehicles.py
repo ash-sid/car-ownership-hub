@@ -13,6 +13,7 @@ from carhub.schemas.vehicles import (
     ComplaintSpikeOut,
     ComplaintSummaryOut,
     DecodedVinOut,
+    RecallNoticeOut,
     RecallOut,
     VehicleLookupOut,
     VehicleQuery,
@@ -64,8 +65,9 @@ def lookup(
     cache = get_cache()
     cache_key = f"lookup:v{cache.version()}:{key.make_key}:{key.model_key}:{year}"
     cached = cache.get_json(cache_key)
+    notice = RecallNoticeOut.for_make(key.make_key)
     if cached is not None:
-        return VehicleLookupOut(vehicle=query, **cached)
+        return VehicleLookupOut(vehicle=query, notice=notice, **cached)
 
     recalls = vehicles.recalls_for(session, key, year)
     summary = vehicles.complaint_summary(session, key, year)
@@ -75,9 +77,12 @@ def lookup(
         recalls=[RecallOut.model_validate(r) for r in recalls],
         complaints=ComplaintSummaryOut.model_validate(summary),
         complaint_spikes=[ComplaintSpikeOut.model_validate(s) for s in recent],
+        notice=notice,
     )
     cache.set_json(
-        cache_key, result.model_dump(mode="json", exclude={"vehicle"}), LOOKUP_CACHE_SECONDS
+        cache_key,
+        result.model_dump(mode="json", exclude={"vehicle", "notice"}),
+        LOOKUP_CACHE_SECONDS,
     )
     return result
 
@@ -144,4 +149,8 @@ def vin_recalls(vin: VinPath, session: DbSession, decoder: Decoder) -> VinRecall
     vehicle = _decoded_out(session, _decode(decoder, vin))
     key = vehicles.VehicleKey(make_key=vehicle.make_key, model_key=vehicle.model_key)
     recalls = vehicles.recalls_for(session, key, vehicle.model_year)
-    return VinRecallsOut(vehicle=vehicle, recalls=[RecallOut.model_validate(r) for r in recalls])
+    return VinRecallsOut(
+        vehicle=vehicle,
+        recalls=[RecallOut.model_validate(r) for r in recalls],
+        notice=RecallNoticeOut.for_make(vehicle.make_key),
+    )

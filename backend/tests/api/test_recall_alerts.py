@@ -144,6 +144,7 @@ def test_alert_is_emailed_to_the_owner(engine: Engine, session: Session, civic: 
     assert "detail.aspx?lang=eng&rn=2023123" in body
     assert "already been repaired" in body
     assert "\n  https://www.nhtsa.gov/recalls\n" in body
+    assert "\n  https://owners.honda.com/service-maintenance/recalls\n" in body
     assert matches(session)[0].notified_at is not None
     assert [j.status for j in alert_jobs(session)] == ["done"]
 

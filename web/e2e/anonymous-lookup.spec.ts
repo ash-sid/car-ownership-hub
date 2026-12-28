@@ -11,6 +11,10 @@ test("look up a car by make, model and year without an account", async ({ page }
   await expect(page.getByRole("heading", { level: 1 })).toContainText("2021");
   await expect(page.getByRole("heading", { name: "Owner complaints" })).toBeVisible();
   await expect(page.getByText("Check your exact car")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Honda recall lookup/ })).toHaveAttribute(
+    "href",
+    "https://owners.honda.com/service-maintenance/recalls",
+  );
   await expect(page.getByRole("link", { name: "Create a free account" })).toBeVisible();
 });
 

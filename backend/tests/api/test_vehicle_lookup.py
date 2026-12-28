@@ -104,3 +104,23 @@ def test_lookup_for_unknown_vehicle_is_empty(client: TestClient) -> None:
 )
 def test_lookup_validates_input(client: TestClient, params: dict[str, object]) -> None:
     assert client.get("/vehicles/lookup", params=params).status_code == 422
+
+
+@pytest.mark.usefixtures("loaded")
+def test_lookup_returns_a_notice_for_the_make(client: TestClient) -> None:
+    body = client.get(
+        "/vehicles/lookup", params={"make": "toyota", "model": "rav4", "year": 2021}
+    ).json()
+
+    urls = [c["url"] for c in body["notice"]["vin_checks"]]
+    assert urls == ["https://www.nhtsa.gov/recalls", "https://www.toyota.com/recall/", None]
+
+
+@pytest.mark.usefixtures("loaded")
+def test_lookup_notice_is_present_when_the_answer_comes_from_the_cache(client: TestClient) -> None:
+    params = {"make": "toyota", "model": "rav4", "year": 2021}
+    client.get("/vehicles/lookup", params=params)
+
+    again = client.get("/vehicles/lookup", params=params).json()
+
+    assert len(again["notice"]["vin_checks"]) == 3
