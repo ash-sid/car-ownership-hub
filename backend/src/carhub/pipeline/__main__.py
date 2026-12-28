@@ -3,6 +3,7 @@
 Usage::
 
     python -m carhub.pipeline model-aliases [--file PATH]
+    python -m carhub.pipeline nhtsa-communications [--file PATH]
     python -m carhub.pipeline nhtsa-complaints [--file PATH]
     python -m carhub.pipeline nhtsa-recalls [--file PATH]
     python -m carhub.pipeline tc-recalls [--file PATH]

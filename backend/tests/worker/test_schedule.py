@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from carhub.models import Job
 from carhub.worker import queue
-from carhub.worker.schedule import ScheduledJob, enqueue_due
+from carhub.worker.schedule import INGEST_SCHEDULE, ScheduledJob, enqueue_due, stale_after
 
 DAILY = ScheduledJob("refresh", "demo", timedelta(days=1), {"what": "all"})
 
@@ -62,3 +62,14 @@ def test_missed_runs_after_downtime_happen_once_now(engine: Engine, session: Ses
     latest = scheduled(session)[-1]
     assert abs(latest.run_after - datetime.now(UTC)) < timedelta(seconds=5)
     assert run_due(engine) == []
+
+
+def test_manufacturer_communications_are_ingested_weekly() -> None:
+    [item] = [i for i in INGEST_SCHEDULE if i.name == "nhtsa-communications"]
+
+    assert (item.type, item.every, item.payload) == (
+        "ingest",
+        timedelta(days=7),
+        {"pipeline": "nhtsa-communications"},
+    )
+    assert stale_after()["nhtsa_communications"] == timedelta(days=14)

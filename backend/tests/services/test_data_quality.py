@@ -142,6 +142,7 @@ def test_stale_after_is_twice_each_ingest_interval() -> None:
     assert expected["tc_recalls"] == 2 * DAY
     assert expected["nhtsa_recalls"] == 2 * DAY
     assert expected["nhtsa_complaints"] == 14 * DAY
+    assert expected["nhtsa_communications"] == 14 * DAY
 
 
 @pytest.mark.parametrize("scheduled", [True, False])

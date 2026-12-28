@@ -23,6 +23,7 @@ CHECK_DATA_QUALITY = "check_data_quality"
 # Recalls only ever grow slowly; the complaints file also loses rows to corrections.
 RECALLS_MIN_RATIO = 0.9
 COMPLAINTS_MIN_RATIO = 0.8
+COMMUNICATIONS_MIN_RATIO = 0.9
 
 # Email jobs that ran out of retries are tried again by the daily check, for this long
 # after they failed: long enough to outlast a mail outage over a weekend, short enough

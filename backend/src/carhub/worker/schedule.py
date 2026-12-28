@@ -13,7 +13,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
-from carhub.pipeline import nhtsa_complaints, nhtsa_recalls, tc_recalls
+from carhub.pipeline import nhtsa_communications, nhtsa_complaints, nhtsa_recalls, tc_recalls
 from carhub.services.data_quality import CHECK_DATA_QUALITY
 from carhub.services.reminders import CHECK_SERVICE_REMINDERS
 from carhub.services.spikes import DETECT_COMPLAINT_SPIKES
@@ -33,12 +33,20 @@ class ScheduledJob:
         return f"schedule:{self.name}"
 
 
-# Recalls change daily; the complaints file is large (hundreds of MB), so weekly.
+# Recalls change daily; the complaints and manufacturer-communication files are large
+# (hundreds of MB), so weekly.
 INGEST_SCHEDULE: tuple[ScheduledJob, ...] = (
     ScheduledJob("tc-recalls", "ingest", timedelta(days=1), {"pipeline": "tc-recalls"}, 3),
     ScheduledJob("nhtsa-recalls", "ingest", timedelta(days=1), {"pipeline": "nhtsa-recalls"}, 3),
     ScheduledJob(
         "nhtsa-complaints", "ingest", timedelta(days=7), {"pipeline": "nhtsa-complaints"}, 3
+    ),
+    ScheduledJob(
+        "nhtsa-communications",
+        "ingest",
+        timedelta(days=7),
+        {"pipeline": "nhtsa-communications"},
+        3,
     ),
 )
 
@@ -55,6 +63,7 @@ _RUN_SOURCES = {
     "tc-recalls": tc_recalls.RUN_SOURCE,
     "nhtsa-recalls": nhtsa_recalls.RUN_SOURCE,
     "nhtsa-complaints": nhtsa_complaints.RUN_SOURCE,
+    "nhtsa-communications": nhtsa_communications.RUN_SOURCE,
 }
 
 
