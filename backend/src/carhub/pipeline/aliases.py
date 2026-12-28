@@ -32,7 +32,7 @@ DEFAULT_FILE = Path(__file__).resolve().parent / "data" / "model_aliases.csv"
 COLUMNS = ("make", "model", "canonical_make", "canonical_model")
 
 # Tables with raw_make_key/raw_model_key -> make_key/model_key columns.
-KEYED_TABLES = ("recalls", "complaints", "vehicles")
+KEYED_TABLES = ("recalls", "complaints", "vehicles", "communication_vehicles")
 
 _REFRESH = """
 UPDATE {table} t

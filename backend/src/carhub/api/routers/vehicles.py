@@ -10,16 +10,18 @@ from carhub.cache import get_cache
 from carhub.db import get_session
 from carhub.ratelimit import LOOKUP, VIN, limit
 from carhub.schemas.vehicles import (
+    CommunicationOut,
     ComplaintSpikeOut,
     ComplaintSummaryOut,
     DecodedVinOut,
+    OtherCommunicationsOut,
     RecallNoticeOut,
     RecallOut,
     VehicleLookupOut,
     VehicleQuery,
     VinRecallsOut,
 )
-from carhub.services import spikes, vehicles
+from carhub.services import communications, spikes, vehicles
 from carhub.services.vin import (
     DecodedVin,
     InvalidVinError,
@@ -72,12 +74,15 @@ def lookup(
     recalls = vehicles.recalls_for(session, key, year)
     summary = vehicles.complaint_summary(session, key, year)
     recent = spikes.recent_spikes(session, key.make_key, key.model_key, year, today)
+    programs = communications.programs_for(session, key, year)
     result = VehicleLookupOut(
         vehicle=query,
         recalls=[RecallOut.model_validate(r) for r in recalls],
         complaints=ComplaintSummaryOut.model_validate(summary),
         complaint_spikes=[ComplaintSpikeOut.model_validate(s) for s in recent],
         notice=notice,
+        free_repairs=[CommunicationOut.from_program(p) for p in programs.free_repairs],
+        other_communications=OtherCommunicationsOut.from_view(programs),
     )
     cache.set_json(
         cache_key,
@@ -149,8 +154,11 @@ def vin_recalls(vin: VinPath, session: DbSession, decoder: Decoder) -> VinRecall
     vehicle = _decoded_out(session, _decode(decoder, vin))
     key = vehicles.VehicleKey(make_key=vehicle.make_key, model_key=vehicle.model_key)
     recalls = vehicles.recalls_for(session, key, vehicle.model_year)
+    programs = communications.programs_for(session, key, vehicle.model_year)
     return VinRecallsOut(
         vehicle=vehicle,
         recalls=[RecallOut.model_validate(r) for r in recalls],
         notice=RecallNoticeOut.for_make(vehicle.make_key),
+        free_repairs=[CommunicationOut.from_program(p) for p in programs.free_repairs],
+        other_communications=OtherCommunicationsOut.from_view(programs),
     )
