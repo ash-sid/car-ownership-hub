@@ -10,7 +10,13 @@
 ![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)
 
 Save your vehicles and find out when a safety recall or a spike in owner complaints
-affects them. Built on public data from NHTSA (United States) and Transport Canada.
+affects them. Built on public data from NHTSA (United States) and Transport Canada. It also
+lists manufacturer programs that may pay for a repair even though they are not recalls,
+such as warranty extensions.
+
+This project is not affiliated with NHTSA, Transport Canada or any vehicle manufacturer. It is
+informational only and is not mechanical advice. A dealer or a mechanic can say what applies
+to your car.
 
 It's for people who buy used cars or own a car second-hand. Manufacturers send recall
 notices to the original registered owner, so later owners often never hear about them.
@@ -96,8 +102,8 @@ npm run dev
 ### Loading data
 
 The worker loads the data itself. On first start it queues the Transport Canada and
-NHTSA recall ingests and the NHTSA complaints ingest, then reruns the recall ingests
-daily and the complaints ingest weekly. Set `SCHEDULED_INGEST=false` in `.env` to turn
+NHTSA recall ingests, the NHTSA complaints ingest and the manufacturer communications
+ingest, then reruns the recall ingests daily and the other two weekly. Set `SCHEDULED_INGEST=false` in `.env` to turn
 that off.
 
 Each pipeline downloads the latest public file, loads it, and records the run in the
@@ -110,6 +116,7 @@ docker compose exec api python -m carhub.pipeline model-aliases         # runs h
 docker compose exec api python -m carhub.pipeline tc-recalls
 docker compose exec api python -m carhub.pipeline nhtsa-recalls
 docker compose exec api python -m carhub.pipeline nhtsa-complaints
+docker compose exec api python -m carhub.pipeline nhtsa-communications
 ```
 
 The full complaints file is large (2.3 million complaints since 1995, about 1.6 GB in
@@ -287,6 +294,10 @@ component mention.
 `complaint_spikes` lists the months in the last year when complaints about one system
 jumped (see [Complaint spikes](#complaint-spikes)). A saved vehicle has the same list at
 `GET /garage/vehicles/{id}/complaint-spikes`.
+
+`free_repairs` and `other_communications` come from manufacturer communications (see
+[Manufacturer communications](#manufacturer-communications)). A saved vehicle has them at
+`GET /garage/vehicles/{id}/communications`.
 
 ### Decoding a VIN
 
@@ -520,6 +531,36 @@ if the problem clears and returns. Without `ALERT_EMAIL` it writes to the log.
   would lock everyone out whenever Redis blipped. It now counts attempts in memory
   instead.
 
+## Manufacturer communications
+
+Recalls are not the only way a manufacturer pays for a repair. Warranty extensions,
+customer satisfaction programs and service campaigns often reach only the first owner, by
+letter. NHTSA publishes an index of what manufacturers send their dealers (service
+bulletins, campaigns and extensions) in the `TSBS_RECEIVED_*` files. The `nhtsa-communications`
+pipeline loads 2005 onward: about 181,000 communications and 1.1 million vehicle rows, 270 MB
+in Postgres, around three and a half minutes. It runs weekly and never queues an email.
+
+A lookup returns two things from it:
+
+- `free_repairs`: programs that look like they pay for a repair, newest first, with an
+  excerpt, a link to NHTSA's copy of the document when it has one (records from before about
+  2021 mostly have no PDF) and a link to an NHTSA search for the document number.
+- `other_communications`: a count of ordinary repair bulletins, grouped by system. A
+  typical model year has dozens and some have over a thousand, and most describe one dealer
+  repair, so they are counted, with the five busiest systems shown, and not listed.
+
+The list is not complete. It only holds what manufacturers filed with NHTSA, and the
+summaries are short. NHTSA types many real extensions as plain service bulletins (the
+Infiniti Q50 turbocharger extension is one), so the pipeline reads the wording too. Paperwork such as newsletters, claim forms and reimbursement forms is set aside first and never
+shown. A record NHTSA types as a service campaign is a campaign, and one it types as a warranty
+program is a free repair. For everything else the wording is checked for phrases like "warranty
+extension", "extends the warranty", "special coverage" or "customer satisfaction program". A match by
+wording alone is shown as "May be a free-repair program", and every program says to ask a dealer to
+check the VIN, since a program often covers only part of a model year.
+
+If NHTSA has not yet published the new year's file name in January, the loader uses the
+previous one and logs a warning. It also warns when nothing newer than 60 days has been added.
+
 ## Data sources
 
 | Source | What | Licence |
@@ -527,7 +568,10 @@ if the problem clears and returns. Without `ALERT_EMAIL` it writes to the log.
 | [NHTSA recalls flat files](https://static.nhtsa.gov/odi/ffdd/rcl/RCL.txt) | US recalls since 1967 | Public domain (US government work) |
 | [NHTSA vPIC](https://vpic.nhtsa.dot.gov/api/) | VIN decoding (live API, no key) | Public domain (US government work) |
 | [NHTSA complaints flat file](https://static.nhtsa.gov/odi/ffdd/cmpl/CMPL.txt) | US owner complaints since 1995 | Public domain (US government work) |
+| [NHTSA manufacturer communications files](https://static.nhtsa.gov/odi/ffdd/tsbs/) | US service bulletins, campaigns and warranty extensions, 2005 onward | NHTSA's index is a US government work. The documents it lists are written by manufacturers and may carry their copyright, so only NHTSA's short summary is stored, a brief excerpt is shown and the link goes to NHTSA |
 | [Transport Canada Vehicle Recalls Database](https://open.canada.ca/data/en/dataset/1ec92326-47ef-4110-b7ca-959fab03f96d) | Canadian recalls (full monthly CSV) | Open Government Licence - Canada |
+
+The recall, complaint and vPIC rows are NHTSA's own data and are public domain.
 
 Transport Canada publishes recalls only, not owner complaints, so complaint data
 covers US vehicles only. Mileage is converted from miles to kilometres on ingest.

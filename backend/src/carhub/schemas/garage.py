@@ -5,7 +5,12 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from carhub.schemas.vehicles import RecallNoticeOut, RecallOut
+from carhub.schemas.vehicles import (
+    CommunicationOut,
+    OtherCommunicationsOut,
+    RecallNoticeOut,
+    RecallOut,
+)
 
 MAX_ODOMETER_KM = 2_000_000
 
@@ -119,3 +124,11 @@ class MatchStatusUpdate(BaseModel):
         if "status" in self.model_fields_set and self.status is None:
             raise ValueError("status can't be null.")
         return self
+
+
+class VehicleCommunicationsOut(BaseModel):
+    """Manufacturer programs that may pay for a repair on this car, and a count of the
+    ordinary bulletins (see ``/vehicles/lookup``)."""
+
+    free_repairs: list[CommunicationOut]
+    other_communications: OtherCommunicationsOut

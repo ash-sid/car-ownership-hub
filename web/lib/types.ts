@@ -35,12 +35,38 @@ export interface ComplaintSpike {
   note: string | null;
 }
 
+export interface Communication {
+  nhtsa_id: number;
+  document_id: string;
+  kind: "extension" | "campaign";
+  /** "text" means NHTSA filed it as an ordinary bulletin and we judged it a program from its wording. */
+  kind_source: "type" | "text";
+  excerpt: string;
+  communicated_on: string | null;
+  added_on: string;
+  components: string | null;
+  record_url: string;
+  search_url: string;
+}
+
+export interface OtherCommunications {
+  total: number;
+  by_component: { component: string; count: number }[];
+}
+
+export interface VehicleCommunications {
+  free_repairs: Communication[];
+  other_communications: OtherCommunications;
+}
+
 export interface VehicleLookup {
   vehicle: { make: string; model: string; year: number; make_key: string; model_key: string };
   recalls: Recall[];
   complaints: ComplaintSummary;
   complaint_spikes: ComplaintSpike[];
   notice: RecallNotice;
+  free_repairs: Communication[];
+  other_communications: OtherCommunications;
 }
 
 export interface DecodedVin {

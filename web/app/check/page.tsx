@@ -8,6 +8,8 @@ import { normalizeVin } from "@/lib/vin";
 import type { VehicleLookup, VinRecalls } from "@/lib/types";
 import { ComplaintSummary } from "@/components/ComplaintSummary";
 import { ErrorMessage } from "@/components/ErrorMessage";
+import { FreeRepairs } from "@/components/FreeRepairs";
+import { OtherBulletins } from "@/components/OtherBulletins";
 import { Notice } from "@/components/Notice";
 import { RecallCard } from "@/components/RecallCard";
 import { SpikeList } from "@/components/SpikeList";
@@ -123,6 +125,8 @@ function Results(props: {
         </div>
       </section>
 
+      <FreeRepairs items={lookup.free_repairs} />
+
       <section aria-labelledby="complaints">
         <h2 id="complaints" className="mb-4 font-serif text-2xl font-bold">Owner complaints</h2>
         <ComplaintSummary data={lookup.complaints} />
@@ -132,6 +136,8 @@ function Results(props: {
         <h2 id="spikes" className="mb-4 font-serif text-2xl font-bold">Recent jumps in complaints</h2>
         <SpikeList spikes={lookup.complaint_spikes} />
       </section>
+
+      <OtherBulletins data={lookup.other_communications} />
 
       <section className="rounded-2xl border border-line bg-card p-5">
         <h2 className="font-serif text-xl font-bold">Keep an eye on this car</h2>
